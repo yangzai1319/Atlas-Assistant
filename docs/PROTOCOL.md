@@ -47,3 +47,23 @@
 来源检索支持 `message/media/snapshot/draft`，最多返回 50 条。提交时 `source_ref` 使用所选记录的 `id`，由服务端读取标签、时间与最多 400 字的摘录。手动记录使用 `manual` 并在 `source_ref` 填写出处。证据保留保存时的副本，后续改稿保留旧摘录。项目引用不触发外发、审批或执行。
 
 详情返回四个集合、`project`、`suggestions`、最近 10 条 `changes` 和最近一期 `digest`。建议含 `source_id`、`reason` 和 `acceptance`。尚无心跳汇总时 `digest` 为 `null`。每轮汇总只处理上次 `last_seq` 之后的项目记录。前台每分钟、窗口获得焦点或手动刷新时读取最新摘要。
+
+## 5. Atlas Autonomy
+
+以下路径以 `/api/v1/autonomy` 为前缀，均需要设备鉴权。写入设置、项目和承诺后，下一轮心跳按新数据计算。客户端保存后主动调用一次 `/scan`。
+
+| 请求 | 行为 |
+| --- | --- |
+| GET 根路径 | 返回 `schedule, quiet, projects, actions, sources, last, plan, notices, commitments, rules`。每项目含 `policy`，待处理按优先级和时间取前 200 条 |
+| GET `/count` | 返回待处理 `count`，免打扰时为零 |
+| GET `/history?before=<seq>` | 按序号降序返回最多 50 条事件，首次省略 `before`，后续传上页最后序号 |
+| POST `/scan` | 运行一次与 Worker 相同的检查。独立来源错误在 `last.sources` 和提醒中显示 |
+| PUT `/schedule` | `offset` 为 UTC 偏移分钟，`morning, quiet_start, quiet_end` 用 HH:MM，另有 `minutes, compute_available` |
+| PUT `/projects/{pid}` | 设置 `priority`（1 至 3）、`keywords`、`sources` 别名列表以及 `estimates`。后者按本项目行动 ID 映射到 `{minutes,compute}` |
+| POST `/commitments` | 传 `project_id, person, title, due_date`，成功返回 201 和 `id` |
+| PUT `/commitments/{id}` | 用原 `updated_at` 和新 `due_date` 改期 |
+| POST `/commitments/{id}/fulfill` | 提交非空 `result`，保留首次兑现结果 |
+| POST `/notices/{id}` | 传 `choice` 与可选 `note`。支持 `ack, dismiss, snooze`，科研观察和机会发现可 `save`，候选规则经显式 `enable` 启用 |
+| PUT `/rules/{notice_id}` | 传布尔值 `enabled` 暂停或恢复已确认的规则 |
+
+重复处理或过期确认返回 409，未知项目返回 404，非法字段、跨项目估时和未配置来源返回 422。提醒可见时持久化 `autonomy.ready`，只包含 `id, kind, project_id`，使用独立的 `autonomy:<kind>:<project_id或all>` 泳道。跨进程更新由客户端轮询获取。详见[触发条件与验收](AUTONOMY.md)。

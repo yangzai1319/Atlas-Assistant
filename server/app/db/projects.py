@@ -130,8 +130,6 @@ async def save(repo: Repository, project_id: str, section: str, fields: dict,
             fields[key] = item_id
             await db.execute(f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})",
                              tuple(fields.values()))
-        if not root:
-            await db.execute("UPDATE projects SET updated_at=? WHERE project_id=?", (now, project_id))
         title = fields.get("title") or fields.get("name") or fields["summary"]
         label = ("更新" if editing else "新增") + {
             "project": "项目", "milestones": "里程碑", "decisions": "决策",
@@ -143,14 +141,20 @@ async def save(repo: Repository, project_id: str, section: str, fields: dict,
                 "pending": "待决定" if section == "decisions" else "待完成",
                 "decided": "已决定", "todo": "待办", "blocked": "受阻",
             }[fields["status"]]
-        await db.execute("""
-            INSERT INTO project_changes(project_id, section, item_id, label, actor, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (project_id, section, item_id, label, actor, now))
-        event = await repo.insert_event(db, "project.updated", {"project_id": project_id, "section": section})
+        event = await record_change(db, project_id, section, item_id, label, actor, now, repo.insert_event)
         result = await rows(db, f"SELECT * FROM {table} WHERE {key}=?", item_id)
         await db.commit()
         return result[0], event
+
+
+async def record_change(db, project_id, section, item_id, label, actor, now, insert_event=Repository.insert_event):
+    if section != "project":
+        await db.execute("UPDATE projects SET updated_at=? WHERE project_id=?", (now, project_id))
+    await db.execute("""
+        INSERT INTO project_changes(project_id, section, item_id, label, actor, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (project_id, section, item_id, label, actor, now))
+    return await insert_event(db, "project.updated", {"project_id": project_id, "section": section})
 
 
 async def summarize_projects(repo: Repository) -> int:

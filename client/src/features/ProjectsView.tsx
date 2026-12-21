@@ -184,6 +184,7 @@ function ProjectPanel({ data, view, edit }: { data: ProjectDetail; view: View; e
         <span className="project-status">{projectStates[project.status]}</span>
         <span>负责人　{project.owner}</span>
         <span>更新于 {stamp(project.updated_at)}</span>
+        <a href={"#autonomy/settings/" + project.project_id}>设置主动观察</a>
         {data.milestones.length > 0 && <a href={link(project.project_id, "milestones")}>
           里程碑完成 {complete} / {data.milestones.length}
         </a>}

@@ -11,7 +11,7 @@
   - `research-ops-mcp`：读取私人仿真服务器状态/日志/指标，发起受分级审批保护的运维动作。
 - **异步 Worker（`assistant-worker`）**：
   - `MediaParserWorker`：面向 16c32g CPU 优化的 `FFmpeg`（faststart + 关键帧）+ `faster-whisper (int8)` + `Docling/PyMuPDF`（预留 `MinerU` 开关）；
-  - `HeartbeatScheduler`：定时只读采样仿真进度，仅在状态跳变或异常时唤醒 `ops` 泳道，零空闲 Token 浪费；
+  - `app.worker_main` 定期运行只读探针、项目增量摘要和 [Atlas Autonomy](AUTONOMY.md)。采集在写事务外完成，计划、提醒、规则和事件在独立 SQLite 事务内提交。任务域以 `autonomy:<kind>:<project_id>` 隔离，全局事件使用 `all`。后台检查使用本地规则；
   - `ChannelManager`：可插拔 `ChannelAdapter` 注册表（当前内置 `SandboxChannelAdapter` 用于完整演练审核闭环，未来零侵入接入 IMAP/SMTP、飞书、企微等）。
 
 ## 2. 上下文控长策略

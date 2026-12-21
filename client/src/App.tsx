@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, BookOpen, FolderKanban, FolderOpen, Inbox, MessageSquare, Settings } from "lucide-react";
+import { Activity, Bell, BookOpen, FolderKanban, FolderOpen, Inbox, MessageSquare, Settings } from "lucide-react";
 import { AtlasApi, isTauriRuntime, loadServerConfig, saveServerConfig } from "./lib/api";
 import type {
   ChatMessage,
@@ -22,7 +22,9 @@ import { ProjectsView } from "./features/ProjectsView";
 const ChatView = lazy(() => import("./features/ChatView").then((m) => ({ default: m.ChatView })));
 const MediaView = lazy(() => import("./features/MediaView").then((m) => ({ default: m.MediaView })));
 
-type TabKey = "projects" | "chat" | "inbox" | "memory" | "ops" | "media";
+const AutonomyView = lazy(() => import("./features/AutonomyView"));
+
+type TabKey = "projects" | "autonomy" | "chat" | "inbox" | "memory" | "ops" | "media";
 
 export function App() {
   const [config, setConfig] = useState<ServerConfig>(() => loadServerConfig());
@@ -57,6 +59,23 @@ export function App() {
   const [lightboxAsset, setLightboxAsset] = useState<MediaAsset | null>(null);
 
   const api = useMemo(() => new AtlasApi(config), [config]);
+  const [noticeCount, setNoticeCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const refresh = () => {
+      if (!document.hidden) api.autonomyCount().then(({ count }) => {
+        if (live) setNoticeCount(count);
+      }).catch(() => { if (live) setNoticeCount(0); });
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [api]);
 
   const mediaMap = useMemo(() => {
     const m: Record<string, MediaAsset> = {};
@@ -179,13 +198,14 @@ export function App() {
 
   const navItems: { key: TabKey; label: string; icon: typeof MessageSquare; badge?: number }[] = [
     { key: "projects", label: "项目", icon: FolderKanban },
+    { key: "autonomy", label: "主动", icon: Bell, badge: noticeCount },
     { key: "chat", label: "对话", icon: MessageSquare },
     { key: "inbox", label: "待审草稿", icon: Inbox, badge: pendingDraftCount },
     { key: "memory", label: "长期记忆", icon: BookOpen },
     { key: "ops", label: "科研运维", icon: Activity, badge: pendingApprovalCount },
     { key: "media", label: "媒体库", icon: FolderOpen },
   ];
-  const [page, projectId, view] = route.slice(1).split("/");
+  const [page, section, view] = route.slice(1).split("/");
   const tab = navItems.find((item) => item.key === page)?.key ?? "projects";
 
   return (
@@ -260,7 +280,10 @@ export function App() {
       <main className="workspace-main">
         <Suspense fallback={<div className="state-panel" role="status">正在打开工作区…</div>}>
           {tab === "projects" && (
-            <ProjectsView api={api} projectId={projectId} view={view} revision={projectRevision} />
+            <ProjectsView api={api} projectId={section} view={view} revision={projectRevision} />
+          )}
+          {tab === "autonomy" && (
+            <AutonomyView key={config.serverUrl} api={api} page={section} projectId={view} onCount={setNoticeCount} />
           )}
           {tab === "chat" && (
             <ChatView
@@ -303,7 +326,8 @@ export function App() {
             onClick={() => { window.location.hash = key; }}
           >
             <Icon size={17} />
-            <span>{key === "inbox" ? "待审" : key === "memory" ? "记忆" : key === "ops" ? "运维" : label}</span>
+            <span>{key === "inbox" ? "待审" : key === "memory" ? "记忆" : key === "ops" ? "运维" :
+              key === "media" ? "媒体" : key === "autonomy" && noticeCount ? "主动·" : label}</span>
           </button>
         ))}
       </nav>

@@ -60,7 +60,7 @@ Set-Location server
 .\.venv\Scripts\python.exe -m app.worker_main
 ```
 
-Worker 还会处理待解析媒体和只读探针。只启动网关时可以使用所有项目表单、建议和最近记录。变化摘要由 Worker 在心跳时更新，默认间隔 300 秒。
+Worker 还会处理待解析媒体和只读探针。只启动网关时可以使用所有项目表单、建议和最近记录，在「主动」里可手动检查。变化摘要和 [Atlas Autonomy](AUTONOMY.md) 由 Worker 在心跳时更新，默认间隔 300 秒。
 
 ### 客户端
 

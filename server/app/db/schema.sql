@@ -281,3 +281,59 @@ CREATE TABLE IF NOT EXISTS project_digests (
     summary TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- Global schedule, per-project watch policies and latest successful scan.
+CREATE TABLE IF NOT EXISTS autonomy_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS commitments (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    person TEXT NOT NULL,
+    title TEXT NOT NULL,
+    due_date TEXT NOT NULL,
+    result TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS commitments_due ON commitments(project_id, due_date);
+
+CREATE TABLE IF NOT EXISTS autonomy_notices (
+    id TEXT PRIMARY KEY,
+    project_id TEXT REFERENCES projects(project_id),
+    kind TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    priority INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    suggestion TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    released_at TEXT,
+    snooze_until TEXT,
+    choice TEXT,
+    closed_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS active_identity ON autonomy_notices(identity) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS notice_queue ON autonomy_notices(choice, closed_at, released_at);
+
+CREATE TABLE IF NOT EXISTS autonomy_history (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    notice_id TEXT REFERENCES autonomy_notices(id),
+    project_id TEXT REFERENCES projects(project_id),
+    lane_id TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- One explicitly confirmed, fixed task template per project and signature.
+CREATE TABLE IF NOT EXISTS autonomy_rules (
+    notice_id TEXT PRIMARY KEY REFERENCES autonomy_notices(id),
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    identity TEXT NOT NULL UNIQUE,
+    next_due TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
+);

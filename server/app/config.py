@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     # Heartbeat
     heartbeat_interval_sec: int = 300
     ops_watch_paths: list[str] = Field(default_factory=list)
+    autonomy_sources: dict[str, str] = Field(default_factory=dict, max_length=32)
 
     @property
     def db_path(self) -> Path:

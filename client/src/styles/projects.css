@@ -150,7 +150,7 @@
   .topbar .brand-mark .chip, .topbar-meta .measured { display: none; }
 }
 @media (max-width: 60rem) {
-  .mobile-bar { grid-template-columns: repeat(6, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); }
+  .mobile-bar { grid-template-columns: repeat(7, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); }
   .atlas-shell { padding-bottom: calc(var(--space-2xl) + env(safe-area-inset-bottom)); }
   .projects { grid-template-rows: auto minmax(0, 1fr); }
   .project-index { display: none; }

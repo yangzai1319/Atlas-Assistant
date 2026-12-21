@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Project, ProjectDetail, ProjectRow, Section, Source, SourceType } from "./projects";
+import type { Command, Dashboard, HistoryEvent } from "./autonomy";
 import type {
   ChatMessage,
   ContactProfile,
@@ -86,6 +87,27 @@ export class AtlasApi {
 
   getHealth(): Promise<HealthInfo> {
     return this.request<HealthInfo>("/health");
+  }
+
+  autonomy(): Promise<Dashboard> {
+    return this.request("/api/v1/autonomy");
+  }
+
+  autonomyCount(): Promise<{ count: number }> {
+    return this.request("/api/v1/autonomy/count");
+  }
+
+  autonomyHistory(before?: number): Promise<{ events: HistoryEvent[] }> {
+    return this.request("/api/v1/autonomy/history" + (before ? "?before=" + before : ""));
+  }
+
+  updateAutonomy(command: Command): Promise<unknown> {
+    const put = /^(schedule|projects\/|rules\/|commitments\/[^/]+$)/.test(command.path);
+    return this.request("/api/v1/autonomy/" + command.path, {
+      method: put ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "body" in command ? JSON.stringify(command.body) : undefined,
+    });
   }
 
   listProjects(): Promise<{ projects: ProjectRow[] }> {
