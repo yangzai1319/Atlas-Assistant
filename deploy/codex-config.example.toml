@@ -1,0 +1,38 @@
+# 放置于 Linux 服务器 ~/.codex/config.toml
+# 严禁写入真实 API Key；密钥由 MAGPIE_API_KEY 环境变量注入
+
+model_provider = "magpie"
+model = "gpt-5.4"
+
+[model_providers.magpie]
+name = "Magpie Relay"
+base_url = "https://your-magpie-domain.example/v1"
+env_key = "MAGPIE_API_KEY"
+wire_api = "responses"
+
+[analytics]
+enabled = false
+
+[sandbox]
+mode = "workspace-write"
+
+# 本地四大只读/受控 MCP 服务（绝不包含直接外发外部消息的工具）
+[mcp_servers.memory]
+command = "/opt/atlas-assistant/.venv/bin/python"
+args = ["-m", "mcp_servers.memory_mcp"]
+cwd = "/opt/atlas-assistant/server"
+
+[mcp_servers.mailbox_draft_only]
+command = "/opt/atlas-assistant/.venv/bin/python"
+args = ["-m", "mcp_servers.mailbox_mcp"]
+cwd = "/opt/atlas-assistant/server"
+
+[mcp_servers.media_reader]
+command = "/opt/atlas-assistant/.venv/bin/python"
+args = ["-m", "mcp_servers.media_mcp"]
+cwd = "/opt/atlas-assistant/server"
+
+[mcp_servers.research_ops]
+command = "/opt/atlas-assistant/.venv/bin/python"
+args = ["-m", "mcp_servers.research_ops_mcp"]
+cwd = "/opt/atlas-assistant/server"

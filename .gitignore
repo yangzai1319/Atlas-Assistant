@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Frontend
+node_modules/
+client/dist/
+client/.vite/
+*.local
+
+# Rust / Tauri
+client/src-tauri/target/
+client/src-tauri/gen/
+
+# Runtime data & secrets (NEVER commit)
+data/
+vault_runtime/
+.env
+.env.*
+!.env.example
+!deploy/env.example
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*token*.txt
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,22 @@
+# 放置于 Linux 服务器 /etc/caddy/Caddyfile
+# 将 assistant.your-domain.example 替换为你的真实域名
+
+assistant.your-domain.example {
+    encode zstd gzip
+
+    # 允许大体积视频与科研文件分片上传（每片默认 4MB，单请求放宽至 64MB）
+    request_body {
+        max_size 64MB
+    }
+
+    reverse_proxy 127.0.0.1:8787 {
+        flush_interval -1
+        header_up X-Real-IP {remote_host}
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+    }
+}

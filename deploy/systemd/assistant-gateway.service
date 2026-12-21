@@ -1,0 +1,23 @@
+[Unit]
+Description=Atlas Assistant Gateway (FastAPI + WebSocket + Outbox)
+After=network-online.target codex-app-server.service
+Wants=codex-app-server.service
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+EnvironmentFile=/etc/atlas-assistant/atlas.env
+WorkingDirectory=/opt/atlas-assistant/server
+ExecStart=/opt/atlas-assistant/.venv/bin/uvicorn app.main:app \
+  --host 127.0.0.1 \
+  --port 8787 \
+  --proxy-headers \
+  --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

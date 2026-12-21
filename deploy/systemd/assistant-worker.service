@@ -1,0 +1,19 @@
+[Unit]
+Description=Atlas Assistant Background Worker (Media Parsing + Heartbeat)
+After=network-online.target assistant-gateway.service
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+EnvironmentFile=/etc/atlas-assistant/atlas.env
+WorkingDirectory=/opt/atlas-assistant/server
+ExecStart=/opt/atlas-assistant/.venv/bin/python -m app.worker_main
+Restart=always
+RestartSec=5
+Nice=5
+CPUQuota=800%
+MemoryMax=16G
+
+[Install]
+WantedBy=multi-user.target

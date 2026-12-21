@@ -1,0 +1,23 @@
+[Unit]
+Description=OpenAI Codex Headless App-Server (Atlas Harness)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+EnvironmentFile=/etc/atlas-assistant/atlas.env
+WorkingDirectory=/var/lib/atlas-assistant/workspace
+ExecStart=/usr/local/bin/codex app-server \
+  --listen ws://127.0.0.1:4500 \
+  --ws-auth capability-token \
+  --ws-token-file /etc/atlas-assistant/codex-ws.token \
+  --log-dir /var/lib/atlas-assistant/data/codex-logs
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
