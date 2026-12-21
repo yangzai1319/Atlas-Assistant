@@ -1,0 +1,86 @@
+name: atlas-demo
+x-runtime: &runtime
+  image: python:3.12-slim
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  user: "10001:10001"
+  cgroup_parent: agent.slice
+  cpuset: "11-16"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  read_only: true
+  pids_limit: 192
+  tmpfs: ["/tmp:rw,nosuid,nodev,size=192m,mode=1777"]
+  logging:
+    driver: local
+    options: {max-size: "5m", max-file: "2"}
+
+x-python: &python
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHONPATH: /packages:/service
+  ATLAS_RUNNER_MODE: ${ATLAS_RUNNER_MODE:-codex}
+
+services:
+  gateway:
+    <<: *runtime
+    mem_limit: 512m
+    memswap_limit: 512m
+    ports: ["127.0.0.1:18761:8080"]
+    networks: [entry, tasks]
+    env_file: ["../../conf/login.env", "../../conf/runner.env"]
+    environment:
+      <<: *python
+      ATLAS_STATIC_DIR: /client
+    volumes:
+      - ../../db:/data:Z
+      - ../../runtime/site-packages:/packages:ro,z
+      - ./app:/service/app:ro,z
+      - ./dist:/client:ro,z
+    command: ["python", "-m", "uvicorn", "app.demo:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--timeout-graceful-shutdown", "5"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+  runner:
+    <<: *runtime
+    mem_limit: 1792m
+    memswap_limit: 1792m
+    networks: [tasks, inference]
+    env_file: ["../../conf/runner.env", "../../conf/provider.env"]
+    environment:
+      <<: *python
+      CODEX_HOME: /opt/atlas-codex
+      ATLAS_MODEL: ${ATLAS_MODEL:-group/atlas}
+      ATLAS_MODEL_CHECK_URL: http://magpie:3425/v1/models
+    volumes:
+      - ../../runtime/site-packages:/packages:ro,z
+      - ../../runtime/codex:/usr/local/bin/codex:ro,z
+      - ./config.toml:/opt/atlas-codex/config.toml:ro,z
+      - ./app:/service/app:ro,z
+    command: ["python", "-m", "uvicorn", "app.demo_runner:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log", "--timeout-graceful-shutdown", "5"]
+
+  magpie:
+    <<: *runtime
+    mem_limit: 768m
+    memswap_limit: 768m
+    networks: [inference, provider]
+    ports: ["127.0.0.1:18762:24658"]
+    env_file: ["../../conf/web.env"]
+    environment:
+      HOME: /home/demo
+    volumes:
+      - ../../magpie-home:/home/demo:Z
+      - ../../runtime/magpie:/usr/local/bin/magpie:ro,z
+    command: ["magpie", "web", "--addr", "0.0.0.0:24658", "--no-open", "--gateway"]
+    # Native startup output can include its one-click login URL.
+    logging: {driver: none}
+
+networks:
+  entry: {}
+  tasks: {internal: true}
+  inference: {internal: true}
+  provider: {}

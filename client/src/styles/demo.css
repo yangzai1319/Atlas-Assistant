@@ -1,0 +1,418 @@
+.demo-app {
+  min-height: 100dvh;
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+.demo-login {
+  width: min(440px, 100%);
+  margin: 0 auto;
+  padding: 20px max(24px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom))
+    max(24px, env(safe-area-inset-left));
+}
+.demo-login > header {
+  min-height: 38px;
+  margin-bottom: clamp(48px, 12vh, 104px);
+}
+.demo-login > main {
+  gap: 22px;
+}
+.demo-login h1 {
+  font-size: var(--text-heading);
+}
+.demo-login form {
+  gap: 17px;
+}
+.demo-login form > small {
+  line-height: 1.65;
+}
+.demo-note {
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--color-callout);
+}
+.demo-top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  min-height: var(--header-height);
+  padding: env(safe-area-inset-top) 20px 0;
+  background: var(--color-paper-2);
+  border-bottom: 1px solid var(--color-rule);
+}
+.demo-top > .wordmark {
+  flex: none;
+}
+.demo-top > .trail-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.demo-top .page-tools {
+  flex-wrap: wrap;
+}
+.demo-top .page-tools > small {
+  padding: 0 8px;
+}
+.demo-shell {
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  min-height: calc(100dvh - var(--header-height));
+}
+.demo-rail {
+  position: sticky;
+  top: var(--header-height);
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--header-height));
+  min-height: 300px;
+  padding: 16px 10px 12px 14px;
+  border-right: 1px solid var(--color-rule);
+  background: var(--color-paper);
+}
+.demo-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 9px 8px;
+}
+.demo-rail nav {
+  display: grid;
+  gap: 3px;
+  margin-top: 12px;
+}
+.demo-rail-foot {
+  display: grid;
+  gap: 4px;
+  margin-top: auto;
+  padding: 12px 10px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.demo-main {
+  max-width: 850px;
+  padding-top: 36px;
+  align-self: start;
+}
+.demo-main > h1 {
+  margin-bottom: 22px;
+}
+.demo-section-head,
+.demo-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.demo-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.demo-composer {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 32px;
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  background: var(--color-paper-2);
+}
+.demo-composer h2 {
+  font-size: var(--text-md);
+}
+.demo-composer > .action-row select {
+  width: auto;
+  max-width: 100%;
+}
+.demo-section-head {
+  margin: 27px 0 12px;
+}
+.demo-section-head h2 {
+  font-size: var(--text-md);
+}
+.demo-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.demo-filters button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.demo-filters button:hover,
+.demo-filters button[aria-pressed="true"] {
+  background: var(--color-hover-grey);
+  color: var(--color-ink);
+}
+.demo-panel {
+  display: grid;
+  gap: 0;
+}
+.demo-task {
+  display: grid;
+  gap: 11px;
+  padding: 16px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.demo-task h3 {
+  font-size: var(--text-md);
+  line-height: 1.55;
+}
+.demo-task-head > div:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.demo-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--color-callout);
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+}
+.demo-status--running,
+.demo-status--queued {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.demo-status--failed {
+  color: var(--color-bad);
+  background: var(--color-bad-soft);
+}
+.demo-status--active,
+.demo-status--done,
+.demo-status--answered {
+  color: var(--color-ok);
+  background: var(--color-ok-soft);
+}
+.demo-progress {
+  display: grid;
+  gap: 5px;
+  padding-left: 20px;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.demo-progress li.is-current {
+  color: var(--color-accent);
+}
+.demo-result,
+.demo-reply {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 4px;
+  background: var(--color-callout);
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.demo-reply {
+  background: var(--color-ok-soft);
+}
+.demo-project-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.demo-project-create .field-group {
+  flex: 1 1 15rem;
+}
+.demo-panel {
+  gap: 10px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+.demo-panel .demo-section-head {
+  margin: 0;
+}
+.demo-panel > .demo-section-head h2 {
+  margin-top: 4px;
+}
+.demo-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.demo-checks label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  color: var(--color-ink-2);
+}
+.demo-member {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.6fr) minmax(0, 1.5fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.demo-rule,
+.demo-share {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.demo-rule > div {
+  display: grid;
+  gap: 8px;
+}
+.demo-rule small {
+  margin-left: 7px;
+}
+.demo-rule p,
+.demo-share > p {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+.demo-share {
+  display: grid;
+}
+.demo-share > .action-row {
+  justify-content: space-between;
+}
+.demo-shell .state-panel {
+  padding: 20px 0;
+}
+.demo-task,
+.demo-panel,
+.demo-share,
+.demo-composer {
+  grid-template-columns: minmax(0, 1fr);
+}
+.demo-task h3 {
+  white-space: pre-wrap;
+}
+.demo-composer textarea {
+  max-height: 42dvh;
+  resize: none;
+}
+.demo-composer button {
+  margin-left: auto;
+}
+.demo-rule .btn,
+.demo-checks input {
+  flex: none;
+}
+.demo-section-head {
+  flex-wrap: wrap;
+}
+.demo-status--review,
+.demo-status--pending {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.demo-checks label {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .demo-shell {
+    display: flex;
+    flex-direction: column;
+  }
+  .demo-rail {
+    position: sticky;
+    top: var(--header-height);
+    z-index: 8;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 5px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .demo-rail-head,
+  .demo-rail-foot {
+    display: none;
+  }
+  .demo-rail nav {
+    display: flex;
+    overflow-x: auto;
+    margin: 0;
+    padding: 0;
+    scrollbar-width: thin;
+  }
+  .demo-rail nav button {
+    width: auto;
+    flex: 1;
+    min-height: 40px;
+    justify-content: center;
+    padding-inline: 4px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .demo-main {
+    padding-top: 24px;
+  }
+  .demo-section-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .demo-section-head > .demo-filters {
+    align-self: stretch;
+  }
+  .demo-member {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .demo-member > .demo-checks {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .demo-top {
+    padding-inline: 12px;
+    flex-wrap: nowrap;
+  }
+  .demo-top > .trail-title {
+    min-width: 0;
+    font-size: var(--text-xs);
+  }
+  .demo-top .page-tools > small {
+    display: none;
+  }
+}
+@media (max-width: 430px) {
+  .demo-rail nav button svg {
+    display: none;
+  }
+  .demo-login {
+    padding-inline: 20px;
+  }
+  .demo-task-head {
+    align-items: flex-start;
+  }
+  .demo-task-head > div:first-child {
+    gap: 5px;
+  }
+  .demo-composer {
+    padding: 12px;
+  }
+  .demo-composer > .action-row {
+    align-items: stretch;
+  }
+  .demo-composer > .action-row select {
+    flex: 1 1 calc(50% - 8px);
+  }
+  .demo-composer > .action-row button {
+    flex: 1 1 100%;
+  }
+}

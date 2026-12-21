@@ -1,0 +1,34 @@
+__HOST__ {
+    header {
+        Referrer-Policy no-referrer
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Cache-Control "private, no-store"
+        -Server
+    }
+    request_body {
+        max_size 8MB
+    }
+    redir /magpie /magpie/ 308
+    handle_path /magpie/* {
+        @cross header Sec-Fetch-Site cross-site
+        respond @cross 403
+        @key query k=*
+        respond @key 400
+        basic_auth {
+            atlas __ADMIN_HASH__
+        }
+        reverse_proxy 127.0.0.1:18762 {
+            header_up -Authorization
+            header_up Cookie "__NATIVE_COOKIE__"
+            header_down -Set-Cookie
+            flush_interval -1
+        }
+    }
+    handle {
+        header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+        reverse_proxy 127.0.0.1:18761 {
+            header_up -Cookie
+        }
+    }
+}

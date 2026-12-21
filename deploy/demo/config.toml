@@ -1,0 +1,11 @@
+model_provider = "magpie"
+check_for_update_on_startup = false
+web_search = "disabled"
+
+[model_providers.magpie]
+name = "Magpie"
+base_url = "http://magpie:3425/v1"
+env_key = "MAGPIE_API_KEY"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
