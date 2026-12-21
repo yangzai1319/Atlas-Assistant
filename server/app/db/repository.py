@@ -425,10 +425,9 @@ class Repository:
 
     async def find_contact_by_address(self, address: str) -> dict[str, Any] | None:
         target = address.strip().lower()
-        for contact in await self.list_contacts():
-            if any(a.strip().lower() == target for a in contact["addresses"]):
-                return contact
-        return None
+        matches = [c for c in await self.list_contacts()
+                   if target and any(a.strip().lower() == target for a in c["addresses"])]
+        return matches[0] if len(matches) == 1 else None
 
     async def list_contacts(self) -> list[dict[str, Any]]:
         cur = await self.conn.execute("SELECT * FROM contacts ORDER BY updated_at DESC")
@@ -651,6 +650,15 @@ class Repository:
             for r in await rev_cur.fetchall()
         ]
         return draft
+
+    async def draft_summaries(self, state: str | None = None) -> list[dict[str, Any]]:
+        rows = await self.conn.execute_fetchall("""
+            SELECT d.draft_id, d.state, d.updated_at, e.contact_id, e.sender_name,
+                   e.subject, e.received_at
+            FROM draft_tasks d JOIN external_messages e USING(ext_msg_id)
+            WHERE (? IS NULL OR d.state = ?) ORDER BY d.updated_at DESC, d.draft_id
+        """, (state, state))
+        return [dict(row) for row in rows]
 
     async def list_draft_tasks(self, state: str | None = None) -> list[dict[str, Any]]:
         if state:

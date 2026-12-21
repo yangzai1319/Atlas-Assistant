@@ -31,11 +31,14 @@ def extract_preference_candidate(user_feedback: str) -> str:
     text = user_feedback.strip()
     if not text:
         return ""
-    lowered = text.lower()
-    if any(hint in lowered or hint in text for hint in PREFERENCE_HINTS):
-        cleaned = re.sub(r"\s+", " ", text)
-        return f"回复偏好（由改稿反馈提炼）：{cleaned}"
-    return ""
+    # Keep style requests separate from one-time delivery commitments.
+    clauses = (part.strip() for part in re.split(r"[，。；,;\n]+", text))
+    return "，".join(
+        part for part in clauses
+        if any(hint in part.lower() for hint in PREFERENCE_HINTS)
+        and not part.removeprefix("请").lstrip().startswith(("补充", "加上", "加一句", "补一句"))
+    )
+
 
 
 async def build_compaction_checkpoint(
@@ -53,11 +56,12 @@ async def build_compaction_checkpoint(
         snippet = msg["content_md"].replace("\n", " ").strip()
         if len(snippet) > 180:
             snippet = snippet[:177] + "..."
-        recent_lines.append(f"- [{msg['role']}] {snippet}")
+        speaker = {"assistant": "Atlas", "user": "我"}.get(msg["role"], "提示")
+        recent_lines.append(f"- {speaker}  {snippet}")
 
     checkpoint = "历史对话压缩摘要：\n" + "\n".join(recent_lines)
     lane = await repo.get_lane(lane_id)
-    title = f"会话阶段摘要：{lane['title']}" if lane else f"会话阶段摘要：{lane_id}"
+    title = f"对话摘录「{lane['title']}」" if lane else "对话摘录"
     scope = "research" if (lane and lane["lane_type"] == "ops") else "global"
 
     flushed = await retriever.remember(

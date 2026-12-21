@@ -95,9 +95,9 @@ async def report(db, kind, local, items, plan, projects):
         JOIN projects p USING(project_id) WHERE c.seq>? AND (? IS NOT NULL OR c.created_at>?)
         GROUP BY p.project_id ORDER BY max(c.seq) DESC
     """, cursor or 0, cursor, since)
-    lines = [f"{r['name']} · {r['total']} 项变化，最近{r['label']}" for r in changes]
+    lines = [f"{r['name']} · {r['label']}" for r in changes]
     if not lines:
-        lines.append("本期没有项目记录变化。")
+        lines.append("本期没有课题记录变化。")
     for p in projects:
         if p["pending"]:
             lines.append(f"{p['name']} · 待决定 {p['pending']} 项，先看「{p['pending_title']}」")
@@ -112,15 +112,17 @@ async def report(db, kind, local, items, plan, projects):
         focus.insert(0, important[0].title)
     title = "每周回顾" if weekly else "今日晨报"
     return Notice(None, kind, period.isoformat(), 2, f"{title} · {today}", "\n".join(lines),
-                  "优先处理　" + " → ".join(focus) if focus else "今天暂无可排入的行动，请核对项目和资源。",
+                  "优先处理 " + " → ".join(focus) if focus else "今天暂无可排入的行动，请核对课题和资源。",
                   {"since": since, "last_seq": latest})
 
 
-async def reconcile(db, stamp, items, quiet, unavailable):
+async def reconcile(db, stamp, items, quiet, unavailable, *, student_id=None):
     live = {n["identity"]: n for n in await rows(db, """
         SELECT id,identity,kind,project_id,payload,snooze_until FROM autonomy_notices
-        WHERE closed_at IS NULL AND kind NOT IN ('daily','weekly','opportunity')
-    """)}
+        WHERE closed_at IS NULL AND kind NOT IN ('daily','weekly','opportunity','comparison')
+          AND (? IS NULL OR (kind IN ('student_quiet','student_followup')
+            AND json_extract(payload,'$.contact_id')=?))
+    """, student_id, student_id)}
     wanted = {n.identity: n for n in items}
     deferred_reviews = {}
     for key, old in live.items():
@@ -134,6 +136,10 @@ async def reconcile(db, stamp, items, quiet, unavailable):
         await history(db, stamp, old["project_id"], old["kind"], "closed", "触发条件已变化", old["id"])
     for key, notice in wanted.items():
         if key in live:
+            if notice.kind in ("student_quiet", "student_followup") and live[key]["payload"] != dump(notice.payload):
+                await db.execute("""UPDATE autonomy_notices SET title=?,reason=?,suggestion=?,payload=?
+                    WHERE id=? AND choice IS NULL""", (notice.title, notice.reason, notice.suggestion,
+                                                       dump(notice.payload), live[key]["id"]))
             continue
         nid = new_id("notice")
         until = deferred_reviews.get(notice.payload.get("decision_id"))
@@ -151,8 +157,10 @@ async def reconcile(db, stamp, items, quiet, unavailable):
             UPDATE autonomy_notices SET released_at=?, snooze_until=NULL
             WHERE closed_at IS NULL AND choice IS NULL AND released_at IS NULL
               AND (snooze_until IS NULL OR snooze_until<=?)
+              AND (? IS NULL OR (kind IN ('student_quiet','student_followup')
+                AND json_extract(payload,'$.contact_id')=?))
             RETURNING id,kind,project_id
-        """, stamp, stamp)
+        """, stamp, stamp, student_id, student_id)
         for n in pending:
             lane = f"autonomy:{n['kind']}:{n['project_id'] or 'all'}"
             await Repository.insert_event(db, "autonomy.ready", n, lane)
@@ -190,10 +198,15 @@ async def scan(cfg: Settings, now: datetime | None = None):
                     if not isinstance(signals.get(alias), list):
                         unavailable.add((pid, alias))
             data = await detail(db, pid)
-            promises = await rows(db, "SELECT * FROM commitments WHERE project_id=? AND result=''", pid)
+            promises = await rows(db, """SELECT c.*,e.report_id,b.direction FROM commitments c
+                                       LEFT JOIN commitment_parties b ON b.commitment_id=c.id
+                                       LEFT JOIN report_entries e ON e.record_id=c.id
+                                       WHERE c.project_id=? AND c.result=''""", pid)
             notices, work = evaluate(data, promises, policy, local, signals, source_types(cfg))
             items.extend(n for n in notices if n.kind != "candidate" or n.identity not in rules)
             tasks.extend(work)
+        from app.people import student_notices
+        items.extend(await student_notices(db, local, schedule))
         plan = allocate(tasks, schedule)
         if plan != current.get("plan", []):
             await put(db, "plan", plan)

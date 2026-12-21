@@ -297,6 +297,12 @@ CREATE TABLE IF NOT EXISTS commitments (
     result TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
+-- Existing manually logged promises are outbound. Weekly reports are inbound.
+CREATE TABLE IF NOT EXISTS commitment_parties (
+    commitment_id TEXT PRIMARY KEY REFERENCES commitments(id) ON DELETE CASCADE,
+    contact_id TEXT REFERENCES contacts(contact_id) ON DELETE SET NULL,
+    direction TEXT NOT NULL CHECK(direction IN ('incoming','outgoing'))
+);
 CREATE INDEX IF NOT EXISTS commitments_due ON commitments(project_id, due_date);
 
 CREATE TABLE IF NOT EXISTS autonomy_notices (
@@ -337,3 +343,67 @@ CREATE TABLE IF NOT EXISTS autonomy_rules (
     next_due TEXT NOT NULL,
     enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
 );
+
+-- One review per immutable PDF. A correction never changes the quotation.
+CREATE TABLE IF NOT EXISTS weekly_reports (
+    id TEXT PRIMARY KEY,
+    sha256 TEXT UNIQUE NOT NULL,
+    asset_id TEXT NOT NULL REFERENCES media_assets(asset_id),
+    ext_msg_id TEXT REFERENCES external_messages(ext_msg_id),
+    contact_id TEXT REFERENCES contacts(contact_id) ON DELETE SET NULL,
+    project_id TEXT REFERENCES projects(project_id),
+    person TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    anchor TEXT NOT NULL,
+    warning TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','reviewed','ignored')),
+    snooze_until TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS report_entries (
+    id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL REFERENCES weekly_reports(id),
+    page INTEGER NOT NULL,
+    quote TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('progress','commitment','blocker')),
+    summary TEXT NOT NULL,
+    due_date TEXT,
+    decision TEXT NOT NULL DEFAULT 'pending' CHECK(decision IN ('pending','confirmed','ignored')),
+    evidence_id TEXT UNIQUE REFERENCES project_evidence(id),
+    record_id TEXT UNIQUE,
+    reviewed_by TEXT,
+    reviewed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS report_entry_targets (
+    entry_id TEXT PRIMARY KEY REFERENCES report_entries(id) ON DELETE CASCADE,
+    contact_id TEXT REFERENCES contacts(contact_id) ON DELETE SET NULL,
+    project_id TEXT REFERENCES projects(project_id),
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS report_queue ON report_entries(report_id,decision);
+CREATE INDEX IF NOT EXISTS weekly_state ON weekly_reports(state,snooze_until);
+CREATE TABLE IF NOT EXISTS desk_exposures (
+    day TEXT NOT NULL,
+    target TEXT NOT NULL,
+    PRIMARY KEY(day,target)
+);
+CREATE INDEX IF NOT EXISTS desk_seen ON desk_exposures(target,day);
+
+CREATE TABLE IF NOT EXISTS comparison_jobs (
+    evidence_id TEXT PRIMARY KEY REFERENCES project_evidence(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    updated_at TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT ''
+);
+
+-- Explicit membership for shared projects. Free-text owners still work.
+CREATE TABLE IF NOT EXISTS project_members (
+    project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    contact_id TEXT NOT NULL REFERENCES contacts(contact_id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY(project_id, contact_id)
+);
+CREATE INDEX IF NOT EXISTS members_by_contact ON project_members(contact_id);

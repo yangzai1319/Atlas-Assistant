@@ -1,0 +1,31 @@
+/* Atlas | App screen | Correspondence */
+.mail { max-width: 760px; min-width: 0; }
+.mail, .mail-index .list-row, .mail-form { overflow-wrap: anywhere; }
+.mail-index .list-row > * { min-width: 0; max-width: 100%; }
+.mail-index .list-row-sub { font-size: var(--text-xs); }
+.mail-sim { align-self: flex-start; margin-top: var(--space-xs); }
+.mail-form input[type="file"] { width: 100%; font-size: var(--text-sm); }
+.mail-form input::file-selector-button {
+  font: inherit; color: var(--color-ink); background: var(--color-paper);
+  padding: var(--space-xs) var(--space-sm); margin-right: var(--space-xs);
+  border: 1px solid var(--color-rule-2); border-radius: var(--radius-pill); cursor: pointer;
+}
+.mail .entry p, .mail-form .prose, .mail .prose { white-space: pre-wrap; }
+.mail-conflict {
+  display: grid; gap: var(--space-sm); padding: var(--space-md);
+  background: var(--color-paper-3); border-inline-start: 3px solid var(--color-accent);
+}
+.mail-conflict p { max-height: 30dvh; overflow-y: auto; }
+.mail details .entry { padding-block: var(--space-sm); }
+.mail h1 { font-size: 1.52rem; }
+.mail textarea, .mail .prose, .mail .entry p { font-size: 1rem; line-height: 1.85; }
+.mail .entry { padding-top: 0; }
+.mail-shortcuts { margin-bottom: calc(-1 * var(--space-xs)); }
+.mail-shortcuts .btn { font-size: var(--text-xs); color: var(--color-accent); border-color: var(--color-rule); }
+.changes ins, .changes del { display: block; white-space: pre-wrap; padding: 3px 8px; }
+.changes ins { color: var(--color-ok); background: var(--color-ok-soft); text-decoration: none; }
+.changes del { color: var(--color-bad); background: var(--color-bad-soft); }
+@media (max-width: 760px) {
+  .mail-index .list-row > span:nth-child(2) { max-width: 36vw; text-align: right; }
+  .mail .action-row > .btn { max-width: 100%; white-space: normal; }
+}

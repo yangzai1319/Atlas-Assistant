@@ -1,10 +1,14 @@
+import type { Report, ReportSummary, Review } from "./reports";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { Project, ProjectDetail, ProjectRow, Section, Source, SourceType } from "./projects";
+import type { DeskRecord, Project, ProjectDetail, ProjectRow, Section, Source, SourceType } from "./projects";
 import type { Command, Dashboard, HistoryEvent } from "./autonomy";
 import type {
   ChatMessage,
   ContactProfile,
+  PersonBrief,
+  MemberSummary,
+  DraftSummary,
   DraftTask,
   HealthInfo,
   Lane,
@@ -43,6 +47,12 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export class AtlasHttpError extends Error {
+  constructor(readonly status: number, readonly response: string) {
+    super(`HTTP ${status}: ${response}`);
+  }
+}
+
 export class AtlasApi {
   constructor(public config: ServerConfig) {}
 
@@ -67,7 +77,7 @@ export class AtlasApi {
     });
     if (!resp.ok) {
       const text = await resp.text();
-      throw new Error(`HTTP ${resp.status}: ${text || resp.statusText}`);
+      throw new AtlasHttpError(resp.status, text || resp.statusText);
     }
     return (await resp.json()) as T;
   }
@@ -110,6 +120,21 @@ export class AtlasApi {
     });
   }
 
+  desk(): Promise<{ items: DeskRecord[] }> {
+    return this.request("/api/v1/desk");
+  }
+
+  noteProposal(text: string): Promise<{ project_id: string | null; contact_id: string | null;
+    project: { project_id: string; name: string; owner: string; goal: string } | null;
+    contact: { contact_id: string; display_name: string; addresses: string[] } | null;
+    reason: string; draft: string }> {
+    return this.request("/api/v1/notes/proposal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+  }
+
   listProjects(): Promise<{ projects: ProjectRow[] }> {
     return this.request("/api/v1/projects");
   }
@@ -136,16 +161,24 @@ export class AtlasApi {
     });
   }
 
-  listLanes(laneType?: string): Promise<{ lanes: Lane[]; context_soft_limit: number }> {
-    const q = laneType ? `?lane_type=${encodeURIComponent(laneType)}` : "";
-    return this.request(`/api/v1/lanes${q}`);
+  listLanes(laneType?: string, includeArchived = false): Promise<{ lanes: Lane[]; context_soft_limit: number }> {
+    const q = new URLSearchParams();
+    if (laneType) q.set("lane_type", laneType);
+    if (includeArchived) q.set("include_archived", "true");
+    return this.request("/api/v1/lanes" + (q.toString() ? "?" + q : ""));
   }
 
-  createLane(title: string, lane_type: Lane["lane_type"] = "chat"): Promise<{ lane: Lane }> {
+  editChat(laneId: string, change: { title: string } | { status: Lane["status"] }): Promise<{ lane: Lane }> {
+    return this.request(`/api/v1/lanes/${encodeURIComponent(laneId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
+    });
+  }
+
+  createLane(title: string, lane_type: Lane["lane_type"] = "chat", metadata?: Lane["metadata"]): Promise<{ lane: Lane }> {
     return this.request("/api/v1/lanes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, lane_type }),
+      body: JSON.stringify({ title, lane_type, metadata }),
     });
   }
 
@@ -225,6 +258,24 @@ export class AtlasApi {
     return this.request(`/api/v1/media${q}`);
   }
 
+  searchMedia(q: string, kind: string, trash: boolean, offset: number): Promise<{ assets: MediaAsset[]; more: boolean }> {
+    const params = new URLSearchParams({ q, trash: String(trash), offset: String(offset) });
+    if (kind !== "all") params.set("media_kind", kind);
+    return this.request("/api/v1/workspace/media?" + params);
+  }
+
+  deleteMedia(id: string): Promise<{ asset_id: string }> {
+    return this.request("/api/v1/media/" + encodeURIComponent(id), { method: "DELETE" });
+  }
+
+  restoreMedia(id: string): Promise<{ asset_id: string }> {
+    return this.request(`/api/v1/media/${encodeURIComponent(id)}/restore`, { method: "POST" });
+  }
+
+  getMedia(assetId: string): Promise<{asset: MediaAsset}> {
+    return this.request("/api/v1/media/" + encodeURIComponent(assetId));
+  }
+
   getMediaParsed(assetId: string): Promise<{
     asset_id: string;
     parse_status: string;
@@ -236,18 +287,38 @@ export class AtlasApi {
   }
 
   // HITL Draft Review / Revise / Send
+  englishOption(id: string): Promise<{ version: number; enabled: boolean; model: boolean }> {
+    return this.request(`/api/v1/drafts/${encodeURIComponent(id)}/english-option`);
+  }
+
+  composeDraft(payload: {
+    channel: "sandbox"; recipients: string[]; subject: string; body_text: string;
+  }): Promise<{ draft: DraftTask }> {
+    return this.request("/api/v1/drafts/compose", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
   ingestExternal(payload: {
     channel: string;
     sender_address: string;
     sender_name: string;
     subject: string;
     body_text: string;
+    attachments?: string[];
   }): Promise<{ draft: DraftTask }> {
+    const { attachments, ...message } = payload;
     return this.request("/api/v1/inbox/ingest", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...message, media_ids: attachments }),
     });
+  }
+
+  draftSummaries(): Promise<{ drafts: DraftSummary[] }> {
+    return this.request("/api/v1/drafts?summary=true");
   }
 
   listDrafts(state?: string): Promise<{ drafts: DraftTask[] }> {
@@ -255,17 +326,20 @@ export class AtlasApi {
     return this.request(`/api/v1/drafts${q}`);
   }
 
-  reviseDraft(draftId: string, user_feedback: string): Promise<{ draft: DraftTask }> {
+  reviseDraft(
+    draftId: string, user_feedback: string | undefined,
+    edits?: { edited_body: string; expected_version: number },
+  ): Promise<{ draft: DraftTask }> {
     return this.request(`/api/v1/drafts/${encodeURIComponent(draftId)}/revise`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_feedback }),
+      body: JSON.stringify({ user_feedback, ...edits }),
     });
   }
 
   approveSendDraft(
     draftId: string,
-    body: { idempotency_key: string; edited_body?: string; commit_preference?: boolean },
+    body: { idempotency_key: string; edited_body?: string; expected_version?: number; commit_preference?: boolean },
   ): Promise<{ draft: DraftTask }> {
     return this.request(`/api/v1/drafts/${encodeURIComponent(draftId)}/approve-send`, {
       method: "POST",
@@ -274,8 +348,23 @@ export class AtlasApi {
     });
   }
 
-  dismissDraft(draftId: string): Promise<{ draft: DraftTask }> {
-    return this.request(`/api/v1/drafts/${encodeURIComponent(draftId)}/dismiss`, { method: "POST" });
+  mailboxStatus(): Promise<{enabled:boolean; last_sync:string|null; error:string|null}> {
+    return this.request("/api/v1/inbox/status");
+  }
+
+  pollMailbox(): Promise<{enabled:boolean; processed:number}> {
+    return this.request("/api/v1/inbox/poll",{method:"POST"});
+  }
+
+  markHandled(id:string, version:number):Promise<{draft:DraftTask}> {
+    return this.request("/api/v1/drafts/"+encodeURIComponent(id)+"/handled",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expected_version:version}),
+    });
+  }
+
+  dismissDraft(draftId: string, version?: number): Promise<{ draft: DraftTask }> {
+    const query = version === undefined ? "" : `?expected_version=${version}`;
+    return this.request(`/api/v1/drafts/${encodeURIComponent(draftId)}/dismiss${query}`, { method: "POST" });
   }
 
   // Memory & Contacts
@@ -320,7 +409,14 @@ export class AtlasApi {
     return this.request("/api/v1/contacts");
   }
 
+  deleteContact(id: string): Promise<{ deleted: boolean }> {
+    return this.request("/api/v1/contacts/" + encodeURIComponent(id), { method: "DELETE" });
+  }
+
   upsertContact(payload: {
+    contact_id?: string;
+    language_pref?: string;
+    notes_md?: string;
     display_name: string;
     relationship: string;
     addresses: string[];
@@ -331,6 +427,61 @@ export class AtlasApi {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+  }
+
+  memberOverview(): Promise<{today:string; since:string; next_week:string; members:MemberSummary[]}> {
+    return this.request("/api/v1/people/overview");
+  }
+
+  setMembership(contactId:string, projectId:string, added:boolean) {
+    return this.request("/api/v1/people/"+encodeURIComponent(contactId)+"/projects/"+encodeURIComponent(projectId),
+      {method:added ? "PUT" : "DELETE"});
+  }
+
+  personBrief(contactId: string): Promise<PersonBrief> {
+    return this.request("/api/v1/people/" + encodeURIComponent(contactId) + "/brief");
+  }
+
+  reportList(): Promise<{reports: ReportSummary[]; muted: boolean; desk_limit:number}> {
+    return this.request("/api/v1/reports");
+  }
+  reportDesk(): Promise<{reports: ReportSummary[]; notices: string[]}> {
+    return this.request("/api/v1/reports/desk", { method: "POST" });
+  }
+  importReport(assetId: string): Promise<{id: string}> {
+    return this.request("/api/v1/reports/import/" + encodeURIComponent(assetId), { method: "POST" });
+  }
+  report(id: string): Promise<Report> {
+    return this.request("/api/v1/reports/" + encodeURIComponent(id));
+  }
+  reviewReport(id: string, review: Review): Promise<Report> {
+    return this.request("/api/v1/reports/" + encodeURIComponent(id) + "/review", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(review),
+    });
+  }
+  retractReportEntry(id: string, entryId: string, version: number): Promise<Report> {
+    return this.request("/api/v1/reports/" + encodeURIComponent(id) + "/entries/" + encodeURIComponent(entryId) + "/retract", {
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({version}),
+    });
+  }
+  muteReports(muted: boolean): Promise<{muted: boolean}> {
+    return this.request("/api/v1/reports/preference", {
+      method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ muted }),
+    });
+  }
+  async reportPage(id: string, lineId: string): Promise<{blob:Blob; match:"full"|"partial"|"none"}> {
+    return this.readSource("/api/v1/reports/" + encodeURIComponent(id) + "/source/" + encodeURIComponent(lineId));
+  }
+
+  comparisonSource(id:string,index:number) {
+    return this.readSource("/api/v1/autonomy/notices/"+encodeURIComponent(id)+"/source/"+index);
+  }
+
+  private async readSource(path:string):Promise<{blob:Blob;match:"full"|"partial"|"none"}> {
+    const response = await fetch(this.base() + path, { headers: this.headers() });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const match = response.headers.get("X-Quote-Match");
+    return {blob: await response.blob(), match: match === "full" || match === "partial" ? match : "none"};
   }
 
   // Ops & Tier-2 Approvals

@@ -5,6 +5,7 @@ import "katex/dist/katex.min.css";
 
 interface RichContentProps {
   markdown: string;
+  localOnly?: boolean;
 }
 
 function escapeHtml(raw: string): string {
@@ -15,7 +16,7 @@ function escapeHtml(raw: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function renderScientificMarkdown(source: string): string {
+function renderScientificMarkdown(source: string, localOnly: boolean): string {
   // 1. Replace block math $$...$$ and inline math $...$ before Markdown parsing
   const mathTokens: string[] = [];
   const stash = (rendered: string): string => {
@@ -42,6 +43,10 @@ function renderScientificMarkdown(source: string): string {
   // 2. Render Markdown safely (escape raw HTML tags inside user text)
   const renderer = new marked.Renderer();
   renderer.html = ({ text }) => escapeHtml(text);
+  if (localOnly) {
+    renderer.link = ({ text }) => escapeHtml(text);
+    renderer.image = ({ text }) => escapeHtml(text);
+  }
   let html = marked.parse(prepared, { renderer, gfm: true, breaks: true }) as string;
 
   // 3. Restore rendered KaTeX fragments
@@ -51,7 +56,7 @@ function renderScientificMarkdown(source: string): string {
   return html;
 }
 
-export function RichContent({ markdown }: RichContentProps) {
-  const html = useMemo(() => renderScientificMarkdown(markdown), [markdown]);
+export function RichContent({ markdown, localOnly = false }: RichContentProps) {
+  const html = useMemo(() => renderScientificMarkdown(markdown, localOnly), [markdown, localOnly]);
   return <div className="rich-md" dangerouslySetInnerHTML={{ __html: html }} />;
 }

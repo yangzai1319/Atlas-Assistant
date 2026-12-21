@@ -156,3 +156,21 @@ async def test_codex_app_server_jsonrpc_protocol_and_approval(tmp_path) -> None:
         assert received_decisions == ["accept"]
         assert "恢复健康" in res.text
         assert deltas == ["仿真 worker 已重启并恢复健康。"]
+
+
+def test_disconnect_during_catchup_releases_websocket(client, settings, monkeypatch):
+    from fastapi import WebSocketDisconnect
+
+    hub = client.app.state.hub
+    original = hub.connect
+    released = []
+
+    async def disconnected(ws, after_seq):
+        await original(ws, after_seq=-1)
+        released.append(ws)
+        raise WebSocketDisconnect(code=1006)
+
+    monkeypatch.setattr(hub, "connect", disconnected)
+    with client.websocket_connect(f"/api/v1/ws?token={settings.dev_token}"):
+        pass
+    assert len(released) == 1 and released[0] not in hub._connections

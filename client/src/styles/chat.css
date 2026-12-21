@@ -1,0 +1,47 @@
+/* Atlas | App screen | Conversation */
+.discussion { height: calc(100dvh - 144px); min-height: 22rem; align-items: stretch; }
+.discussion .pane-list { max-height: none; padding-top: 12px; }
+.discussion .pane-list .list-row { overflow-wrap: anywhere; }
+.chat-project { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-accent); }
+.chat-archive > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.chat-archive small { display: block; }
+.discussion .project-fields { overflow-wrap: anywhere; }
+.thread .pane-head > div { min-width: 0; flex: 1; }
+.thread .pane-head :is(h2, a) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-stream { flex: 1; overflow: auto; min-height: 5rem; overflow-anchor: none; }
+.msg-list { display: flex; flex-direction: column; gap: var(--space-lg); padding: var(--space-md) var(--space-xs) var(--space-sm) 0; }
+.msg-entry { min-width: 0; max-width: 48rem; }
+.msg-entry--user {
+  align-self: flex-end;
+  max-width: min(88%, 42rem);
+  padding: var(--space-xs) var(--space-md) var(--space-sm);
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-card);
+}
+.msg-entry--user :is(time, .quiet) { color: var(--color-ink-2); }
+.msg-entry--assistant > strong, .msg-entry--assistant > .action-row > strong { color: var(--color-accent); }
+.msg-entry > .action-row { gap: var(--space-sm); margin-bottom: var(--space-2xs); }
+.msg-entry > .action-row:last-child { margin: var(--space-xs) 0 0; }
+.msg-copy { margin-left: auto; font-size: var(--text-xs); }
+.msg-entry .btn, .composer-files .btn { max-width: 100%; overflow-wrap: anywhere; }
+.composer { flex: none; padding: 12px 15px; margin-top: 18px; border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper-2); box-shadow: var(--shadow); }
+.composer-files { max-height: 12dvh; overflow-y: auto; padding: var(--space-2xs); }
+.composer textarea { display: block; width: 100%; min-height: 44px; max-height: 25dvh; border: none; resize: none; background: transparent; font-size: 1rem; }
+.composer .btn--primary { margin-left: auto; }
+@media (max-width:60rem) {
+  .discussion { height: calc(100dvh - 156px - env(safe-area-inset-bottom)); grid-template-rows: auto minmax(0,1fr); gap: 10px; }
+  .discussion aside { flex-direction: row; align-items: center; gap: 8px; }
+  .discussion aside .pane-head { border: 0; padding: 0; flex-shrink: 0; }
+  .discussion aside h2, .discussion aside time { display: none; }
+  .discussion .pane-list { display: flex; overflow-x: auto; padding: 0; }
+  .discussion .list-row { white-space: nowrap; flex-shrink: 0; width: auto; max-width: min(100%, 12rem); overflow: hidden; }
+  .discussion .list-row-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .thread .pane-head { padding-bottom: 5px; }
+  .msg-entry--user { max-width: 94%; padding-inline: var(--space-sm); }
+  .composer { padding: 9px; margin-top: var(--space-xs); }
+}
+@media (max-width: 26rem) {
+  .composer .quiet { font-size: .7rem; }
+  .composer kbd { display: none; }
+  .composer .action-row { gap: 2px; }
+}

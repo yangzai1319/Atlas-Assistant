@@ -21,6 +21,7 @@ export interface Lane {
   lane_id: string;
   lane_type: "chat" | "ops" | "draft" | "heartbeat";
   title: string;
+  metadata?: { project_id?: string };
   codex_thread_id: string | null;
   est_context_tokens: number;
   compaction_count: number;
@@ -78,6 +79,49 @@ export interface ExternalMessage {
   subject: string;
   body_text: string;
   media_ids: string[];
+  received_at: string;
+}
+
+export interface PersonBrief {
+  contact: Pick<ContactProfile,"contact_id"|"display_name"|"relationship"|"addresses">;
+  projects: {joined_at:string|null; owned:number; project_id:string; latest:string|null; name:string; goal:string; status:"active"|"paused"|"done"; updated_at:string}[];
+  commitments: {id:string; direction:"incoming"|"outgoing"; overdue:boolean; project_id:string; project_name:string; title:string; due_date:string; result:string;
+    report_id:string|null; line_id:string|null; quote:string|null;
+    update?:{href:string; label:string; at:string; possible_delivery:boolean}}[];
+  reports: {id:string; filename:string; state:string; created_at:string; updated_at:string}[];
+  entries: {id:string; report_id:string; page:number; quote:string; kind:"progress"|"commitment"|"blocker";
+    summary:string; due_date:string|null; decision:string; project_id:string|null; project_name:string|null}[];
+  activities: {kind:string; label:string; excerpt:string; at:string; href:string}[];
+  last_activity_at:string|null;
+  quiet_days:number|null;
+  quiet:boolean;
+  today:string;
+  blockers:{id:string; title:string; prerequisite:string; project_id:string; project_name:string; report_id:string|null; line_id:string|null; page:number|null}[];
+  proposal:{notice_id?:string; title:string; reason:string; draft:string; subject:string; source:{href:string;quote:string}} | null;
+  questions: {text:string; quote:string; id:string; href:string; page?:number; project_id:string}[];
+}
+
+export interface MemberSummary {
+  contact_id:string;
+  projects:{project_id:string; name:string; decision:{id:string; outcome:string; updated_at:string}|null}[];
+  quiet:boolean;
+  quiet_days:number|null;
+  blockers:PersonBrief["blockers"];
+  reports:PersonBrief["reports"];
+  progress:PersonBrief["entries"][number]|null;
+  pending:number;
+  due:PersonBrief["commitments"];
+  overdue:number;
+  questions:PersonBrief["questions"];
+}
+
+export interface DraftSummary {
+  draft_id: string;
+  state: string;
+  updated_at: string;
+  subject: string;
+  contact_id: string | null;
+  sender_name: string;
   received_at: string;
 }
 

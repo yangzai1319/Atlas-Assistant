@@ -1,294 +1,234 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, FileSearch, FolderKanban, Pencil, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, ChevronRight, MessageCircle, Pencil, Plus, Search } from "lucide-react";
 import type { AtlasApi } from "../lib/api";
-import type { Evidence, ProjectDetail, ProjectRow, Section } from "../lib/projects";
+import type { Evidence, Milestone, ProjectDetail, Section } from "../lib/projects";
 import { actionStates, confidenceNames, decisionStates, milestoneStates, projectStates, sourceNames } from "../lib/projects";
+import type { MediaAsset } from "../lib/types";
+import { changeText, draftStates, problem, sourceLabel, stamp } from "../lib/display";
+import type { WorkspaceData } from "../lib/useWorkspace";
 import { ProjectEditor, type Edit } from "./ProjectEditor";
+import { Members } from "./Members";
+import { MemberBrief } from "./MemberBrief";
 import "../styles/projects.css";
 
-const labels = { overview: "概览", decisions: "决策", actions: "行动", milestones: "里程碑", evidence: "证据" };
+const labels = { overview: "概览", decisions: "决定", actions: "行动", milestones: "节点", evidence: "资料与证据" };
 type View = keyof typeof labels;
 const views = Object.keys(labels) as View[];
-const stamp = (time: string) => new Date(time).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" });
 const link = (id: string, view: View = "overview") => "#projects/" + id + "/" + view;
-
-function Loading() {
-  return <div className="state-panel project-loading" role="status">
-    正在读取项目…<span /><span /><span />
-  </div>;
+type Editor = (value: Edit) => void;
+interface Props {
+  api: AtlasApi; projectId?: string; view?: string; itemId?: string; workspace: WorkspaceData;
+  openChat: (text: string, id: string) => void; onOpenLightbox: (asset: MediaAsset) => void;
 }
 
-function Retry({ onRetry }: { onRetry: () => void }) {
-  return <div className="state-panel state-panel--error" role="alert">
-    <p>项目读取失败，请检查服务地址和连接凭据。</p>
-    <button className="btn" onClick={onRetry}>重新加载</button>
-  </div>;
-}
-
-function Add({ section, edit }: { section: Edit["section"]; edit: (value: Edit) => void }) {
-  return <button className="btn btn--primary" onClick={() => edit({ section })}>
-    <Plus size={16} />新增{section === "project" ? "项目" : labels[section]}
+function Add({ section, edit }: { section: Edit["section"]; edit: Editor }) {
+  return <button className="btn" onClick={() => edit({ section })}>
+    <Plus size={16}/>添加{section === "project" ? "课题" : labels[section]}
   </button>;
 }
 
-function EvidenceInfo({ item, showSummary = false }: { item: Evidence; showSummary?: boolean }) {
-  if (item.source_type === "manual" && !showSummary) {
-    return <p className="project-note">手动记录　{item.source_ref}</p>;
-  }
+function EvidenceInfo({ item, props }: { item: Evidence; props: Props }) {
+  const asset = item.source_type === "media" && props.workspace.assets.find(a => a.asset_id === item.source_ref);
   return <details className="project-source">
-    <summary><FileSearch size={15} />{sourceNames[item.source_type]}　{item.source_label}</summary>
-    {showSummary && <p>{confidenceNames[item.confidence]}　{item.summary}</p>}
+    <summary>{sourceNames[item.source_type]} <span>{sourceLabel(item.source_label)}</span></summary>
     {item.source_excerpt && <p>{item.source_excerpt}</p>}
-    {item.source_time && <p className="project-note">{stamp(item.source_time)}　{item.source_ref}</p>}
+    {item.report && <a href={["#reports",item.report.report_id,item.report.line_id].join("/")}>核对第 {item.report.page} 页原文</a>}
+    {item.source_time && <time dateTime={item.source_time}>{stamp(item.source_time)}</time>}
+    {asset && asset.media_kind === "image" ? <button className="image-open" onClick={() => props.onOpenLightbox(asset)}>
+      <img src={props.api.mediaStreamUrl(asset.asset_id,false)} alt={asset.filename}/></button> :
+      asset && <a href={"#media/" + asset.asset_id}>打开文件</a>}
+    {item.source_type === "draft" && <a href={"#inbox/" + item.source_ref}>查看邮件</a>}
   </details>;
 }
 
-function RecordRow({ title, state, children, onEdit, evidence }: {
-  title: string; state: string; children?: ReactNode; onEdit?: () => void; evidence?: Evidence;
-}) {
-  return <article className="project-row">
-    <div className="project-row-head">
-      <span className="project-status">{state}</span>
-      <h3>{title}</h3>
-      {onEdit && <button className="btn" onClick={onEdit} aria-label={"编辑" + title}><Pencil size={14} />编辑</button>}
-    </div>
-    {children}
-    {evidence && <>
-      <p>依据　{evidence.summary}（{confidenceNames[evidence.confidence]}）</p>
-      <EvidenceInfo item={evidence} />
-    </>}
-  </article>;
-}
-
-function Records({ data, section, edit }: { data: ProjectDetail; section: Section; edit: (value: Edit) => void }) {
-  const items = data[section];
-  const evidence = new Map(data.evidence.map((e) => [e.id, e]));
-  const hint = {
-    decisions: "记录需要你拍板的事项，决定后补上结论和理由。",
-    actions: "写下下一步，以及怎样验证它已经完成。",
-    evidence: "从消息、媒体、运维快照或草稿选取材料，也可以手动填写出处。",
-    milestones: "为项目设定一个可以检查进展的节点。",
-  };
-  if (!items.length) return <div className="state-panel">
-    <p>{hint[section]}</p><Add section={section} edit={edit} />
-  </div>;
-
+function Records({ data, section, edit, props }: { data: ProjectDetail; section: Section; edit: Editor; props: Props }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const { itemId, workspace, api } = props;
+  const evidence = new Map(data.evidence.map(e => [e.id,e]));
+  const focus = (id: string) => id === itemId ? -1 : 0;
+  async function toggle(m: Milestone) {
+    setBusy(m.id); setError("");
+    try {
+      await api.saveProjectRecord(data.project.project_id,"milestones",m.id,{
+        title:m.title, due_date:m.due_date, status:m.status === "done" ? "pending" : "done",
+      },m.updated_at);
+      await workspace.refresh();
+    } catch (e) { setError(problem(e, "未能更新进度，请重试。")); }
+    finally { setBusy(""); }
+  }
+  const rows: { id:string; rank:number; node:ReactNode }[] = [];
+  function row(id: string, title: string, state: string, rank: number, content: ReactNode, value?: Edit, evidenceId?: string | null) {
+    const source = evidence.get(evidenceId || "");
+    rows.push({id,rank,node:<article className="project-row" aria-current={id === itemId || undefined} key={id}>
+      <div className="project-row-head"><h3>{title}</h3><span className="project-status">{state}</span>
+        {value && <button className="btn subtle" onClick={() => edit(value)} aria-label={"编辑" + title}><Pencil size={14}/>编辑</button>}
+      </div>
+      {content}
+      {source && <><p>{source.summary}（{confidenceNames[source.confidence]}）</p><EvidenceInfo item={source} props={props}/></>}
+    </article>});
+  }
+  if (section === "milestones") for (const m of [...data.milestones].sort((a,b) => (a.due_date || "9999").localeCompare(b.due_date || "9999"))) {
+    row(m.id,m.title,milestoneStates[m.status],Number(m.status === "done"),<div className="action-row">
+      {m.due_date && <time dateTime={m.due_date}>{stamp(m.due_date)}到期</time>}
+      <button className="btn subtle" disabled={!!busy} onClick={() => void toggle(m)}>
+        <Check size={15}/>{m.status === "done" ? "重新打开" : "标为完成"}</button>
+    </div>,{section,record:m});
+  }
+  if (section === "decisions") for (const d of data.decisions) {
+    row(d.id,d.title,decisionStates[d.status],Number(d.status === "decided"),<>
+      {d.outcome && <p>{d.outcome}</p>}{d.rationale && <p>{d.rationale}</p>}
+    </>,{section,record:d},d.evidence_id);
+  }
+  if (section === "actions") for (const a of data.actions) {
+    row(a.id,a.title,actionStates[a.status],Number(a.status === "done"),<dl>
+      {a.prerequisite && <><dt>{a.status === "blocked" ? "受阻原因" : "前提"}</dt><dd>{a.prerequisite}</dd></>}
+      <dt>完成标准</dt><dd>{a.acceptance}</dd>
+      {a.result && <><dt>结果</dt><dd>{a.result}</dd></>}
+      {a.approval === "required" && <><dt>执行前</dt><dd>需另行审批</dd></>}
+    </dl>,{section,record:a},a.evidence_id);
+  }
+  if (section === "evidence") for (const e of data.evidence) {
+    row(e.id,e.summary,confidenceNames[e.confidence],0,<EvidenceInfo item={e} props={props}/>);
+  }
   return <>
-    <div className="project-toolbar">
-      <h2>{section === "actions" ? "下一步行动" : section === "decisions" ? "待决定与已决定" : labels[section]}</h2>
-      <Add section={section} edit={edit} />
-    </div>
-    {section === "evidence" && data.evidence.map((e) =>
-      <RecordRow key={e.id} title={e.summary} state={confidenceNames[e.confidence]}>
-        <EvidenceInfo item={e} />
-        <p className="project-note">记录于 {stamp(e.updated_at)}</p>
-      </RecordRow>)}
-    {section === "milestones" && [...data.milestones]
-      .sort((a, b) => Number(a.status === "done") - Number(b.status === "done")
-        || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"))
-      .map((m) => <RecordRow key={m.id} title={m.title} state={milestoneStates[m.status]}
-        onEdit={() => edit({ section, record: m })}>
-        {m.due_date && <p>计划日期　{m.due_date}</p>}
-      </RecordRow>)}
-    {section === "decisions" && [...data.decisions]
-      .sort((a, b) => Number(a.status === "decided") - Number(b.status === "decided"))
-      .map((d) => <RecordRow key={d.id} title={d.title} state={decisionStates[d.status]}
-        onEdit={() => edit({ section, record: d })} evidence={evidence.get(d.evidence_id ?? "")}>
-        {d.outcome && <p>结论　{d.outcome}</p>}
-        {d.rationale && <p>理由　{d.rationale}</p>}
-      </RecordRow>)}
-    {section === "actions" && [...data.actions]
-      .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"))
-      .map((a) => <RecordRow key={a.id} title={a.title} state={actionStates[a.status]}
-        onEdit={() => edit({ section, record: a })} evidence={evidence.get(a.evidence_id ?? "")}>
-        {a.prerequisite && <p>{a.status === "blocked" ? "阻塞原因" : "前置条件"}　{a.prerequisite}</p>}
-        <p>验收条件　{a.acceptance}</p>
-        {a.result && <p>验收结果　{a.result}</p>}
-        <p className="project-note">{a.approval === "required" ? "执行需另行审批" : "手动处理"}</p>
-      </RecordRow>)}
+    <div className="project-toolbar"><h2>{labels[section]}</h2><Add section={section} edit={edit}/></div>
+    {error && <p role="alert">{error}</p>}
+    {itemId && !rows.some(r => r.id === itemId) && <p role="alert">这条记录暂时找不到。</p>}
+    {!rows.length && <p className="quiet">暂无记录。</p>}
+    {rows.sort((a,b) => focus(a.id)-focus(b.id) || a.rank-b.rank).map(r => r.node)}
   </>;
 }
 
-function Overview({ data, edit }: { data: ProjectDetail; edit: (value: Edit) => void }) {
-  const { suggestions, changes, digest, actions, project } = data;
-  const todo = actions.filter((a) => a.status === "todo");
-  const id = project.project_id;
-
-  function follow(item: ProjectDetail["suggestions"][number]) {
-    if (item.section === "actions") edit({ section: "actions", record: actions.find((a) => a.id === item.source_id) });
-    if (item.section === "decisions") edit({ section: "decisions", record: data.decisions.find((d) => d.id === item.source_id) });
-    if (item.section === "evidence") edit({ section: "evidence" });
-  }
-
+function Overview({data,props,edit}: {data:ProjectDetail;props:Props;edit:Editor}) {
+  const {project:p,decisions,actions,changes,evidence,milestones} = data;
+  const {lanes,mail: drafts} = props.workspace;
+  const reports = props.workspace.weekly?.reports.filter(r=>r.project_id===p.project_id && r.state==="pending") ?? [];
+  const notes = evidence.slice(0,3);
+  const topics = lanes.filter(l => l.metadata?.project_id === p.project_id);
+  const mail = drafts.filter(d => evidence.some(e => e.source_type === "draft" && e.source_ref === d.draft_id));
+  const pending = decisions.filter(d => d.status === "pending");
+  const open = actions.filter(a => a.status !== "done");
+  const next = milestones.filter(m => m.status === "pending").sort((a,b) => (a.due_date || "9999").localeCompare(b.due_date || "9999"))[0];
   return <div className="project-overview">
     <section>
-      <div className="project-toolbar">
-        <h2>需要关注</h2>
-        <a href={link(id, "decisions")}>待决定 {data.decisions.filter((d) => d.status === "pending").length}</a>
-      </div>
-      {!suggestions.length && <p className="project-quiet">{project.status === "active" ? "当前没有待决定事项或阻塞项。" : "项目" + projectStates[project.status] + "，建议已暂停。"}</p>}
-      {suggestions.map((s) => {
-        const evidence = data.evidence.find((e) => e.id === s.evidence_id);
-        return <article className="project-row" key={s.section + s.source_id}>
-          <div className="project-row-head">
-            <span className="project-status">{s.section === "decisions" ? "待决定" :
-              actions.some((a) => a.id === s.source_id) ? "受阻" : "建议"}</span>
-            <h3>{s.title}</h3>
-            <button type="button" className="btn" onClick={() => follow(s)} aria-label={"处理" + s.title}>
-              处理<ArrowRight size={14} />
-            </button>
-          </div>
-          <p>依据　{s.reason}</p>
-          {evidence && <EvidenceInfo item={evidence} showSummary />}
-          <p>验收　{s.acceptance}</p>
-        </article>;
-      })}
-      <div className="project-toolbar">
-        <h2>下一步行动</h2>
-        <Add section="actions" edit={edit} />
-      </div>
-      {todo.slice(0, 4).map((a) => <RecordRow key={a.id} title={a.title}
-        state={a.approval === "required" ? "需审批" : "待办"}
-        onEdit={() => edit({ section: "actions", record: a })}>
-        <p>验收　{a.acceptance}</p>
-      </RecordRow>)}
-      {!todo.length && <p className="project-quiet">{actions.some((a) => a.status === "blocked") ? "先解决上方阻塞项，或新增一项独立行动。" : "暂无待办行动。"}</p>}
-      {todo.length > 4 && <a className="project-more" href={link(id, "actions")}>查看全部行动</a>}
+      <h2>接下来</h2>
+      {pending.map(d => <button className="work-item" key={d.id} onClick={() => edit({section:"decisions", record:d})}>
+        <span>待决定</span><strong>{d.title}</strong><ChevronRight size={15}/>
+        {(d.rationale || d.evidence_id) && <small>{d.rationale || evidence.find(e => e.id === d.evidence_id)?.summary}</small>}
+      </button>)}
+      {open.map(a => <button className="work-item" key={a.id} onClick={() => edit({section:"actions",record:a})}>
+        <span>{actionStates[a.status]}</span><strong>{a.title}</strong><ChevronRight size={15}/>
+        <small>{a.prerequisite || a.acceptance}</small>
+      </button>)}
+      {next && <a className="work-item" href={link(p.project_id,"milestones") + "/" + next.id}>
+        <span>节点</span><strong>{next.title}</strong><ChevronRight size={15}/>
+        {next.due_date && <small>{stamp(next.due_date)}到期</small>}</a>}
+      {!pending.length && !open.length && !next && <p className="quiet">暂无待办。</p>}
+      <div className="project-toolbar"><h2>资料与讨论</h2><a href={link(p.project_id,"evidence")}>全部资料</a></div>
+      {reports.map(r=><a className="topic" key={r.id} href={"#reports/"+r.id}>待核对 · {r.person} · {r.filename}</a>)}
+      {topics.map(l => <a key={l.lane_id} className="action-row topic" href={"#chat/" + l.lane_id}>
+        <MessageCircle size={15}/>{l.title}<time dateTime={l.updated_at}>{stamp(l.updated_at)}</time></a>)}
+      {mail.map(d => <a key={d.draft_id} className="topic" href={"#inbox/" + d.draft_id}>{draftStates[d.state]} / {d.subject}</a>)}
+      {notes.map(e => <article className="entry" key={e.id}><p>{e.summary}</p><small>{confidenceNames[e.confidence]}</small>
+        <EvidenceInfo item={e} props={props}/></article>)}
+      {!reports.length && !notes.length && !topics.length && <p className="quiet">暂无资料或讨论。</p>}
     </section>
-    <section className="project-history">
-      <h2>变化摘要</h2>
-      <p>{digest?.summary ?? "等待后台首次汇总"}</p>
-      {digest && <p className="project-note">{stamp(digest.created_at)}
-        {changes[0]?.seq > digest.last_seq && "　有新记录待汇总"}</p>}
-      <h2>最近记录</h2>
-      <ol>
-        {changes.map((c) => <li key={c.seq}>
-          <time dateTime={c.created_at}>{stamp(c.created_at)}</time>{c.label}
-        </li>)}
-      </ol>
-    </section>
+    <aside className="project-history">
+      <h2>最近进展</h2>
+      {data.digest && <details><summary>上次汇总</summary><p>{data.digest.summary}</p><time>{stamp(data.digest.created_at)}</time></details>}
+      {changes.map(c => <div key={c.seq} className="entry"><time dateTime={c.created_at}>{stamp(c.created_at)}</time><p>{changeText(c.label)}</p></div>)}
+    </aside>
   </div>;
 }
 
-function ProjectPanel({ data, view, edit }: { data: ProjectDetail; view: View; edit: (value: Edit) => void }) {
-  const { project } = data;
-  const complete = data.milestones.filter((m) => m.status === "done").length;
-  return <>
-    <div className="project-header">
-      <div className="project-row-head">
-        <h1>{project.name}</h1>
-        <button className="btn" onClick={() => edit({ section: "project", record: project })}><Pencil size={14} />编辑项目</button>
-      </div>
-      <p>{project.goal}</p>
-      <div className="project-meta">
-        <span className="project-status">{projectStates[project.status]}</span>
-        <span>负责人　{project.owner}</span>
-        <span>更新于 {stamp(project.updated_at)}</span>
-        <a href={"#autonomy/settings/" + project.project_id}>设置主动观察</a>
-        {data.milestones.length > 0 && <a href={link(project.project_id, "milestones")}>
-          里程碑完成 {complete} / {data.milestones.length}
-        </a>}
-      </div>
-    </div>
-    <nav className="project-tabs" aria-label="项目详情">
-      {views.map((key) => <a key={key} href={link(project.project_id, key)} aria-current={view === key ? "page" : undefined}>
-        {labels[key]}{key !== "overview" && <span>{data[key].length}</span>}
-      </a>)}
-    </nav>
-    {view === "overview" ? <Overview data={data} edit={edit} /> : <Records data={data} section={view} edit={edit} />}
-  </>;
+export function ProjectsView(props:Props) {
+  if (props.projectId === "members") return props.view && props.view !== "meeting"
+    ? <MemberBrief key={props.view} id={props.view} {...props}/> : <Members {...props}/>;
+  return <Projects {...props}/>;
 }
-
-export function ProjectsView({ api, projectId, view, revision }: {
-  api: AtlasApi; projectId?: string; view?: string; revision: number;
-}) {
-  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
-  const [data, setData] = useState<ProjectDetail | null>(null);
-  const [error, setError] = useState<"list" | "detail" | null>(null);
-  const [retry, setRetry] = useState(0);
-  const [edit, setEdit] = useState<Edit | null>(null);
-  const selection = useRef("");
-  const active = projectId || data?.project.project_id || projects?.[0]?.project_id;
-  const current = views.find((v) => v === view) ?? "overview";
-  const refresh = () => setRetry((n) => n + 1);
-
+function Projects(props: Props) {
+  const {api,projectId,view,workspace,openChat} = props;
+  const { projects,revision,refresh } = workspace;
+  const [query,setQuery] = useState("");
+  const [filter,setFilter] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [edit,setEdit] = useState<Edit | null>(null);
+  const [data,setData] = useState<ProjectDetail>();
+  const [error,setError] = useState("");
+  const current = views.find(v => v === view) ?? "overview";
+  const rows = projects.filter(p => (!filter || p.status === filter) &&
+    [p.name,p.owner,p.goal].some(t => t.toLowerCase().includes(query.trim().toLowerCase())));
+  const [picked, setPicked] = useState(projectId || projects[0]?.project_id);
+  const active = rows.find(row => row.project_id === (projectId || picked))?.project_id
+    ?? (projectId && !query && !filter ? projectId : rows[0]?.project_id);
   useEffect(() => {
-    setProjects(null);
-    setData(null);
-    setEdit(null);
-    selection.current = "";
-    const interval = window.setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-    window.addEventListener("focus", refresh);
-    return () => { window.clearInterval(interval); window.removeEventListener("focus", refresh); };
-  }, [api]);
-
+    if (active) setPicked(active);
+  }, [active]);
+  const p = data?.project.project_id === active ? data?.project : undefined;
   useEffect(() => {
     let live = true;
-    setError(null);
-    async function load() {
-      let stage: "list" | "detail" = "list";
-      try {
-        const { projects: rows } = await api.listProjects();
-        if (!live) return;
-        setProjects(rows);
-        const id = projectId || (rows.find((p) => p.project_id === selection.current) ?? rows[0])?.project_id;
-        if (!id) { setData(null); return; }
-        selection.current = id;
-        stage = "detail";
-        const detail = await api.projectDetail(id);
-        if (live) setData(detail);
-      } catch {
-        if (live) setError(stage);
-      }
-    }
-    void load();
+    setError("");
+    if (active) api.projectDetail(active).then(r => { if (live) setData(r); })
+      .catch(() => { if (live) setError("未能读取课题，请重试。"); });
     return () => { live = false; };
-  }, [api, projectId, revision, retry]);
-
-  useEffect(() => { setEdit(null); }, [projectId, view]);
-
-  function saved(id: string) {
+  }, [api,active,revision]);
+  useEffect(() => { setEdit(null); }, [projectId,view]);
+  const saved = (id: string) => {
     setEdit(null);
-    window.location.hash = link(id, edit?.section === "project" ? current : edit?.section ?? current);
-    refresh();
-  }
-
+    if (edit?.section === "project") { setQuery(""); setFilter(""); }
+    window.location.hash = link(id,edit?.section === "project" ? "overview" : edit?.section ?? current);
+    void refresh();
+  };
+  if (workspace.issues.includes("课题")) return null;
   return <div className="seam-grid seam-grid--two projects">
     <aside className="pane pane--deep">
-      <div className="pane-head">
-        <h2>项目{projects && " " + projects.length}</h2>
-        <div className="action-row">
-          <button className="btn" aria-label="刷新项目" onClick={refresh}><RefreshCw size={15} /></button>
-          {Boolean(projects?.length) && <Add section="project" edit={setEdit} />}
-        </div>
-      </div>
-      {error === "list" ? <Retry onRetry={refresh} /> : !projects ? <Loading /> : projects.length ? <>
-        <div className="pane-list project-index">
-          {projects.map((p) => <a key={p.project_id} href={link(p.project_id)} className="list-row" aria-current={active === p.project_id}>
-            <span className="list-row-title">{p.name}</span>
-            <span className="list-row-sub">{projectStates[p.status]}　待决定 {p.pending_count}　行动 {p.open_count}
-              {p.blocked_count > 0 && <strong>　受阻 {p.blocked_count}</strong>}
-            </span>
-            <span className="list-row-sub">证据 {p.evidence_count}　{stamp(p.updated_at)}</span>
-          </a>)}
-        </div>
-        <select className="select project-switch" aria-label="切换项目" value={active}
-          onChange={(e) => { window.location.hash = link(e.target.value); }}>
-          {projects.map((p) => <option key={p.project_id} value={p.project_id}>{p.name}　待决定 {p.pending_count}</option>)}
+      <div className="pane-head"><h2>课题</h2><a href="#projects/members">按成员查看</a></div>
+      <div className="search-project">
+        <label><Search size={15}/><input type="search" aria-label="搜索课题" placeholder="课题或负责人" className="input" value={query} onChange={e => setQuery(e.target.value)}/></label>
+        <select aria-label="课题状态" className="select" value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="">全部状态</option>
+          {Object.entries(projectStates).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-      </> : <p className="project-quiet">还没有项目</p>}
+      </div>
+      <div id="project-index" className="pane-list project-index" data-expanded={expanded}>
+        {rows.map((r) => <a className="list-row" key={r.project_id} href={link(r.project_id)} onClick={() => setExpanded(false)} aria-current={active === r.project_id}>
+          <strong className="list-row-title">{r.name}</strong>
+          <span className="list-row-sub"><span>{r.owner}</span>
+            {r.status !== "active" && <span>{projectStates[r.status]}</span>}
+            {r.pending_count > 0 && <span>{r.pending_count} 项待决定</span>}
+            {r.blocked_count > 0 && <span className="attention">{r.blocked_count} 项受阻</span>}
+          </span></a>)}
+        {!rows.length && !!projects.length && <p className="quiet">没有匹配的课题。</p>}
+      </div>
+      {rows.length > 4 && <button className="btn subtle list-toggle" aria-controls="project-index" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? "收起课题" : "查看全部 " + rows.length + " 个课题"}</button>}
+      <Add section="project" edit={setEdit}/>
     </aside>
-    <div className="pane project-detail">
-      {error === "list" ? null : error === "detail" ? <Retry onRetry={refresh} /> : projects?.length === 0 ?
-        <div className="project-empty">
-          <FolderKanban size={34} strokeWidth={1.5} />
-          <h1>创建第一个项目</h1>
-          <p>先写下目标，再把证据、待决定事项和下一步行动放在一起。</p>
-          <Add section="project" edit={setEdit} />
-        </div> : data && data.project.project_id === active ?
-          <ProjectPanel data={data} view={current} edit={setEdit} /> : <Loading />}
-    </div>
-    {edit && <ProjectEditor api={api} projectId={active} edit={edit} evidence={data?.evidence ?? []}
-      onClose={() => setEdit(null)} onSaved={saved} />}
+    <section className="pane project-detail">
+      {error ? <div role="alert">{error}<button className="btn" onClick={() => void refresh()}>重试</button></div> :
+        !active ? <p className="state-panel">{projects.length ? "请选择课题。" : "还没有课题。"}</p> :
+        !p || !data ? <p role="status">正在读取课题…</p> : <>
+        <header className="project-header">
+          <div className="project-row-head"><h1>{p.name}</h1>
+            <button className="btn icon" onClick={() => setEdit({section:"project",record:p})} aria-label="编辑课题"><Pencil size={16}/></button>
+            <button className="btn btn--primary" onClick={() => openChat("",p.project_id)}><MessageCircle size={16}/>发起讨论</button>
+          </div>
+          <p>{p.goal}</p>
+          <div className="project-meta"><span>{projectStates[p.status]}</span>
+            {workspace.contacts.filter(c=>c.display_name===p.owner).length===1
+              ? <a href={"#projects/members/"+workspace.contacts.find(c=>c.display_name===p.owner)!.contact_id}>负责人 {p.owner}</a>
+              : <span>负责人 {p.owner}</span>}
+            <time dateTime={p.updated_at}>{stamp(p.updated_at)}更新</time><a href={"#autonomy/settings/" + p.project_id}>提醒设置</a></div>
+        </header>
+        <nav className="project-tabs" aria-label="课题详情">
+          {views.map(key => <a key={key} href={link(p.project_id,key)} aria-current={current === key ? "page" : undefined}>{labels[key]}</a>)}
+        </nav>
+        {current === "overview" ? <Overview props={props} data={data} edit={setEdit}/> :
+          <Records props={props} key={active + current} data={data} section={current} edit={setEdit}/>}
+      </>}
+    </section>
+    {edit && <ProjectEditor owners={workspace.contacts.map(c=>c.display_name)} api={api} projectId={active} edit={edit} evidence={data?.evidence ?? []}
+      onClose={() => setEdit(null)} onSaved={saved}/>}
   </div>;
 }

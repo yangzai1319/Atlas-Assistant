@@ -6,6 +6,8 @@ import asyncio
 import logging
 
 from app.config import Settings
+from app.comparisons import process_comparisons
+from app.harness.codex_client import build_harness
 from app.db.autonomy import scan
 from app.db.projects import summarize_projects
 from app.db.repository import Repository
@@ -16,12 +18,23 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("atlas.worker")
 
 
+async def comparison_loop(cfg, harness):
+    while True:
+        try:
+            await process_comparisons(cfg, harness)
+        except Exception:
+            logger.exception("Comparison job interrupted")
+        await asyncio.sleep(15)
+
+
 async def run_worker_loop(settings: Settings | None = None) -> None:
     cfg = settings or Settings()
     cfg.ensure_dirs()
     repo = Repository(cfg.db_path)
     await repo.open()
-    parser = MediaParser(repo, cfg)
+    harness = build_harness(cfg)
+    parser = MediaParser(repo, cfg, harness=harness)
+    comparisons = asyncio.create_task(comparison_loop(cfg, harness)) if cfg.harness_mode == "codex" else None
     last_probe = float("-inf")
     try:
         while True:
@@ -51,6 +64,9 @@ async def run_worker_loop(settings: Settings | None = None) -> None:
 
             await asyncio.sleep(3.0)
     finally:
+        if comparisons:
+            comparisons.cancel()
+            await asyncio.gather(comparisons, return_exceptions=True)
         await repo.close()
 
 

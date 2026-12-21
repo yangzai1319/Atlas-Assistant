@@ -87,27 +87,34 @@ def suggestions(data: dict) -> list[dict]:
                       "evidence_id": record.get("evidence_id"),
                       "title": title, "reason": reason, "acceptance": acceptance})
 
+    evidence = {item["id"]: item for item in data["evidence"]}
     for decision in data["decisions"]:
         if decision["status"] == "pending":
-            suggest("decisions", decision, decision["title"], "这项决策仍待确认", "记录结论和理由并标为已决定")
+            source = evidence.get(decision.get("evidence_id"))
+            reason = decision["rationale"] or (source["summary"] if source else project["goal"])
+            suggest("decisions", decision, decision["title"], reason,
+                    "核对原始材料后再定。" if source else "先确认还缺哪份材料。")
     for action in data["actions"]:
         if action["status"] == "blocked":
             suggest("actions", action, action["title"], action["prerequisite"], action["acceptance"])
-    if not data["evidence"]:
-        suggest("evidence", project, "补充第一条证据", "当前项目还没有可追溯的材料", "记录来源和支持的事实")
-    if not any(a["status"] != "done" for a in data["actions"]):
+    if not items and not any(a["status"] != "done" for a in data["actions"]):
         pending = [m for m in data["milestones"] if m["status"] == "pending"]
         source = min(pending, key=lambda m: m["due_date"] or "9999-12-31", default=project)
-        reason = "项目进行中，尚无未完成行动"
+        reason = project["goal"]
         if pending:
-            reason = f"里程碑「{source['title']}」仍待完成，当前没有未完成行动"
-        suggest("actions", source, "安排下一步行动", reason, "填写行动和可核对的验收条件")
+            reason = source["title"] + (f"（{source['due_date']} 到期）" if source["due_date"] else "")
+        suggest("actions", source, "下一步先做什么？", reason, "明确这一步要交付的结果。")
     return items
 
 
 @router.get("/project-sources/{kind}")
 async def find_sources(request: Request, kind: Source, q: str = Query("", max_length=160)):
     return {"sources": await store.sources(request.app.state.repo.conn, kind, q.strip())}
+
+
+@router.get("/desk")
+async def desk(request: Request):
+    return {"items": await store.desk_items(request.app.state.repo)}
 
 
 @router.get("/projects")
@@ -136,6 +143,7 @@ async def write(request: Request, actor: dict, project_id: str, section: str,
         result, event = await store.save(
             state.repo, project_id, section, body.model_dump(mode="json"),
             actor["sub"], item_id, expected.strip('"') if expected else None,
+            model_available=state.settings.harness_mode == "codex",
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc

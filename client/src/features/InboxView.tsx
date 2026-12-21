@@ -1,329 +1,352 @@
 import { useEffect, useState } from "react";
-import { Check, Inbox, RefreshCw, Send, X } from "lucide-react";
+import { MailPlus, PenLine, Send } from "lucide-react";
 import type { AtlasApi } from "../lib/api";
-import type { DraftTask } from "../lib/types";
+import { draftStates, needsReply, problem, stamp } from "../lib/display";
+import type { ProjectRow } from "../lib/projects";
+import type { DraftTask, MemoryFact } from "../lib/types";
+import { Dialog } from "../components/Dialog";
+import { Collect } from "../components/Collect";
+import "../styles/mail.css";
 
-interface InboxViewProps {
-  api: AtlasApi;
-  drafts: DraftTask[];
-  loading: boolean;
-  error: string | null;
+type Props = {
+  reports?: import("../lib/reports").ReportSummary[];
+  api: AtlasApi; drafts: DraftTask[]; draftId?: string; facts: MemoryFact[]; projects: ProjectRow[];
   onRefreshAll: () => Promise<void>;
+};
+
+function Changes({ draft }: { draft: DraftTask }) {
+  const diff = draft.revisions.at(-1)?.diff_unified;
+  if (!diff) return null;
+  const lines = diff.split("\n").slice(2).filter(s => /^[-+]/.test(s) && s.slice(1).trim());
+  return <details className="changes" open><summary>本次修改</summary>
+    {lines.map((s,i) => s[0] === "+" ? <ins key={i}>{s.slice(1)}</ins> : <del key={i}>{s.slice(1)}</del>)}
+  </details>;
 }
 
-function renderDiffLines(diffText: string) {
-  if (!diffText.trim()) return null;
-  return (
-    <div className="diff-box" aria-label="草稿版本差异">
-      {diffText.split("\n").map((line, idx) => {
-        let cls = "diff-line";
-        if (line.startsWith("+") && !line.startsWith("+++")) cls += " diff-line--plus";
-        else if (line.startsWith("-") && !line.startsWith("---")) cls += " diff-line--minus";
-        else if (line.startsWith("@@")) cls += " diff-line--hunk";
-        return (
-          <div key={idx} className={cls}>
-            {line}
-          </div>
-        );
-      })}
-    </div>
-  );
+type Edit = { version: number; body: string; feedback: string };
+type Mode = "compose" | "simulate";
+
+function isOutgoing(draft: DraftTask) {
+  const message = draft.external_message;
+  return !message || (!message.sender_address && message.external_thread_id.startsWith("compose_"));
 }
 
-export function InboxView({ api, drafts, loading, error, onRefreshAll }: InboxViewProps) {
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [feedback, setFeedback] = useState("");
-  const [editedBody, setEditedBody] = useState("");
-  const [commitPref, setCommitPref] = useState(true);
+function mailStatus(draft: DraftTask) {
+  if (draft.channel==="imap" && draft.state==="DISMISSED") return "已处理";
+  const state = draftStates[draft.state] || "待核对";
+  if (draft.channel !== "sandbox" && draft.send_receipt?.provider !== "sandbox") return state;
+  if (draft.state === "SENT") return "已模拟发送";
+  return "模拟邮件 · " + state;
+}
+
+function NewMail({ api, mode, close, created }: {
+  api: AtlasApi; mode: Mode; close: () => void; created: (draft: DraftTask) => void;
+}) {
+  const compose = mode === "compose";
   const [busy, setBusy] = useState(false);
-  const [actionErr, setActionErr] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [uploaded, setUploaded] = useState("");
+  return <Dialog title={compose ? "写邮件" : "模拟来信"} busy={busy} close={close}>
+    <form className="project-fields mail-form" onSubmit={async e => {
+      e.preventDefault();
+      if (busy) return;
+      const f = new FormData(e.currentTarget);
+      const address = String(f.get("address")).trim();
+      const subject = String(f.get("subject")).trim();
+      const body_text = String(f.get("body"));
+      if (!address || !subject || !body_text.trim()) {
+        setError("请填写邮箱、主题和正文。"); return;
+      }
+      setBusy(true); setError("");
+      try {
+        if (compose) {
+          const recipients = address.split(",").map(s => s.trim());
+          const { draft } = await api.composeDraft({channel: "sandbox", recipients, subject, body_text});
+          created(draft);
+        } else {
+          const pdf = f.get("pdf");
+          let assetId = uploaded;
+          if (pdf instanceof File && pdf.name && !assetId) {
+            if (!pdf.size || !/\.pdf$/i.test(pdf.name) || (pdf.type && pdf.type !== "application/pdf")) {
+              setError("请选择一份非空的 PDF 文件。"); return;
+            }
+            const asset = await api.uploadBrowserFile(pdf);
+            assetId = asset.asset_id;
+            setUploaded(assetId);
+          }
+          const { draft } = await api.ingestExternal({
+            channel: "sandbox", sender_name: String(f.get("name")).trim(),
+            sender_address: address, subject, body_text, attachments: assetId ? [assetId] : undefined,
+          });
+          created(draft);
+        }
+      } catch (err) {
+        setError(String(err).includes("INVALID_RECIPIENT") ? "请检查邮箱地址，移除重复的收件人。" :
+          String(err).includes("Upload failed") ? "PDF 上传未完成，请检查文件后重试。" :
+          problem(err, "未能确认草稿已保存，请检查邮件列表后再试。"));
+      } finally { setBusy(false); }
+    }}>
+      {compose ? <small>当前使用模拟渠道。保存后可核对和改稿，收件人不会收到邮件。</small> :
+        <label className="field-group">发件人<input className="input" name="name" defaultValue="林同学" disabled={busy} required/></label>}
+      <label className="field-group">{compose ? "收件人" : "邮箱"}
+        <input className="input" type="email" name="address" multiple={compose} disabled={busy} required
+          placeholder="多个邮箱用英文逗号分隔" defaultValue={compose ? "" : "student@example.invalid"}/></label>
+      <label className="field-group">主题<input className="input" name="subject" disabled={busy}
+        defaultValue={compose ? "" : "本周实验结果"} required/></label>
+      <label className="field-group">{compose ? "正文" : "来信"}
+        <textarea className="textarea" name="body" rows={compose ? 8 : 4} disabled={busy}
+          defaultValue={compose ? "" : "老师好，两次测量的曲线还有偏差。明天组会可以讨论一下原因吗？"} required/></label>
+      {!compose && <label className="field-group">PDF 附件（可选）
+        <input type="file" name="pdf" accept=".pdf,application/pdf" disabled={busy}
+          onChange={() => { setUploaded(""); setError(""); }}/>
+      </label>}
+      {error && <p role="alert">{error}</p>}
+      <div className="action-row spread">
+        <button type="button" className="btn subtle" disabled={busy} onClick={close}>取消</button>
+        <button disabled={busy} className="btn btn--primary">{busy ? "正在保存…" : compose ? "保存草稿" : "生成模拟回复"}</button>
+      </div>
+    </form>
+  </Dialog>;
+}
 
-  // Sandbox channel test form (ready before real email/IM channels are enabled)
-  const [showSimulator, setShowSimulator] = useState(false);
-  const [simSender, setSimSender] = useState("prof.advisor@univ.example");
-  const [simName, setSimName] = useState("导师");
-  const [simSubject, setSimSubject] = useState("本周仿真进度与图表确认");
-  const [simBody, setSimBody] = useState("请问这周的仿真批次收敛了吗？方便的话回复一下当前进度和预计提交时间。");
+function Mailbox({api,refresh}:{api:AtlasApi;refresh:()=>Promise<void>}) {
+  const [state,setState]=useState<Awaited<ReturnType<AtlasApi["mailboxStatus"]>>>();
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  useEffect(()=>{
+    let active=true;
+    const load=()=>api.mailboxStatus().then(s=>{if(active)setState(s);})
+      .catch(()=>{if(active)setMessage("暂时无法读取收件状态。");});
+    void load();
+    const timer=window.setInterval(()=>{if(!document.hidden) void load();},60000);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[api]);
+  async function sync() {
+    setBusy(true);setMessage("");
+    try {
+      const result=await api.pollMailbox();
+      setMessage(result.processed?"新收到 "+result.processed+" 封来信。":"没有新来信。");
+      await refresh();
+    } catch { setMessage("收信未完成，请稍后重试。"); }
+    finally {
+      try {setState(await api.mailboxStatus());} catch {setMessage("暂时无法读取收件状态。");}
+      setBusy(false);
+    }
+  }
+  return <div className="mailbox">
+    {state?.enabled ? <div className="action-row spread"><small>{state.last_sync?"上次收信 "+stamp(state.last_sync):"等待首次收信"}</small>
+      <button className="btn subtle" disabled={busy} onClick={()=>void sync()}>{busy?"收信中…":"收取来信"}</button></div> :
+      state && <small>尚未接入邮箱，当前可模拟来信。</small>}
+    {state?.error?<p role="alert">{state.error}</p>:message && <p role="status">{message}</p>}
+  </div>;
+}
 
-  const selected = drafts.find((d) => d.draft_id === selectedId) ?? drafts[0] ?? null;
+export function InboxView(props: Props) {
+  const { drafts, draftId, api, onRefreshAll } = props;
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [created, setCreated] = useState<DraftTask | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [edits, setEdits] = useState<Record<string, Edit | undefined>>({});
+  const ordered = [...drafts];
+  if (created && !drafts.some(d => d.draft_id === created.draft_id)) ordered.unshift(created);
+  ordered.sort((a,b) => Number(needsReply(b.state)) - Number(needsReply(a.state)));
+  const [initialId] = useState(ordered[0]?.draft_id);
+  const selected = draftId ? ordered.find(d => d.draft_id === draftId) :
+    ordered.find(d => d.draft_id === initialId) ?? ordered[0];
+  return <div className="seam-grid seam-grid--wide">
+    <aside className="pane pane--deep">
+      <div className="pane-head"><h2>邮件</h2>
+        <button className="btn btn--primary" onClick={() => setMode("compose")}><PenLine size={16}/>写邮件</button>
+      </div>
+      <Mailbox api={api} refresh={onRefreshAll}/>
+      {ordered.length === 0 && <p className="state-panel">暂时没有邮件。</p>}
+      <div id="mail-index" className="pane-list mail-index" data-expanded={expanded}>
+        {ordered.map(d => <a key={d.draft_id} className="list-row" href={"#inbox/" + d.draft_id} onClick={() => setExpanded(false)} aria-current={selected === d}>
+          <strong className="list-row-title">{d.external_message?.subject || d.subject || "无主题"}</strong>
+          <span>{isOutgoing(d) ? "发给 " + d.recipients.join("、") : d.external_message?.sender_name}</span>
+          <span className="list-row-sub">{edits[d.draft_id] ? "有未保存的修改" : mailStatus(d)}
+            <time dateTime={d.updated_at}>{stamp(d.updated_at)}</time></span>
+        </a>)}
+      </div>
+      {ordered.length > 2 && <button className="btn subtle list-toggle" aria-controls="mail-index" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? "收起邮件" : "查看全部 " + ordered.length + " 封邮件"}</button>}
+      <button className="btn subtle mail-sim" onClick={() => setMode("simulate")}><MailPlus size={16}/>模拟来信</button>
+    </aside>
+    {mode && <NewMail api={api} mode={mode} close={() => setMode(null)} created={draft => {
+      setCreated(draft); setMode(null); window.location.hash = "inbox/" + draft.draft_id; void onRefreshAll();
+    }}/>}
+    {selected ? <Reply key={selected.draft_id} {...props} draft={selected} edit={edits[selected.draft_id]}
+      saveEdit={(edit, completed) => setEdits(prev => {
+        // An earlier request can finish after the user has switched away and resumed typing.
+        if (completed && prev[selected.draft_id] !== edits[selected.draft_id]) return prev;
+        return { ...prev, [selected.draft_id]: edit };
+      })}/> :
+      draftId && <p role="alert">这封邮件暂时无法打开。</p>}
+  </div>;
+}
 
+function Reply({ api, draft, facts, reports, projects, onRefreshAll, edit, saveEdit }: Props & {
+  draft: DraftTask; edit?: Edit; saveEdit: (edit?: Edit, completed?: boolean) => void;
+}) {
+  const version = draft.current_version;
+  const { body, feedback } = edit ?? { body: draft.body_text, feedback: "" };
+  const [rememberVersion, setRememberVersion] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmVersion, setConfirmVersion] = useState<number | null>(null);
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const incoming = isOutgoing(draft) ? null : draft.external_message;
+  const readOnly = draft.channel==="imap";
+  const [copied,setCopied]=useState("");
+  const sandbox = draft.channel === "sandbox" || draft.send_receipt?.provider === "sandbox";
+  const editable = needsReply(draft.state) || draft.state === "SNOOZED";
+  const stale = !!edit && (edit.version !== version || !editable);
+  const dirty = body !== draft.body_text;
+  const [english, setEnglish] = useState<{ version: number; model: boolean }>();
   useEffect(() => {
-    if (selected) {
-      setSelectedId(selected.draft_id);
-      setEditedBody(selected.body_text);
-    }
-  }, [selected?.draft_id, selected?.current_version]);
-
-  async function handleSimulateIngest() {
-    setBusy(true);
-    setActionErr(null);
-    try {
-      const { draft } = await api.ingestExternal({
-        channel: "sandbox",
-        sender_address: simSender,
-        sender_name: simName,
-        subject: simSubject,
-        body_text: simBody,
-      });
-      setShowSimulator(false);
-      await onRefreshAll();
-      setSelectedId(draft.draft_id);
-    } catch (e) {
-      setActionErr(String(e));
-    } finally {
-      setBusy(false);
-    }
+    if (!editable) return;
+    let live = true;
+    api.englishOption(draft.draft_id).then(option => {
+      if (live) setEnglish(option.enabled ? option : undefined);
+    }).catch(() => { if (live) setEnglish(undefined); });
+    return () => { live = false; };
+  }, [api, draft.draft_id, version, editable]);
+  const canTranslate = english?.version === version && (english.model || !dirty);
+  const recipients = draft.recipients.join("、");
+  const citations = facts.filter(f => draft.cited_memory_ids.includes(f.fact_id));
+  const remember = rememberVersion === version;
+  const cancel = () => { setSeconds(null); setConfirmVersion(null); };
+  function change(text: string, instruction: string) {
+    setError("");
+    saveEdit(text === draft.body_text && !instruction ? undefined : { version, body: text, feedback: instruction });
   }
-
-  async function handleRevise() {
-    if (!selected || !feedback.trim()) return;
-    setBusy(true);
-    setActionErr(null);
+  async function run(action: () => Promise<{ draft: DraftTask }>, fallback: string, retainFeedback = false) {
+    setBusy(true); setError("");
     try {
-      await api.reviseDraft(selected.draft_id, feedback.trim());
-      setFeedback("");
+      const {draft: updated} = await action();
+      saveEdit(retainFeedback && feedback ? {version: updated.current_version, body: updated.body_text, feedback} : undefined, true);
+      setRememberVersion(null);
       await onRefreshAll();
     } catch (e) {
-      setActionErr(String(e));
-    } finally {
-      setBusy(false);
-    }
+      const message = String(e);
+      setError(message.includes("REVISION_UNSUPPORTED") ? "这条改法暂时不支持，可以直接改正文。" :
+        message.includes("REVISION_NO_CHANGE") ? "正文没有变化，请换个说法或直接编辑。" : problem(e, fallback));
+      if (message.includes("DRAFT_CONFLICT")) await onRefreshAll();
+    } finally { setBusy(false); cancel(); }
   }
-
-  async function handleApproveSend() {
-    if (!selected) return;
-    setBusy(true);
-    setActionErr(null);
-    try {
-      const idemKey = `ui_${selected.draft_id}_v${selected.current_version}_${Date.now()}`;
-      await api.approveSendDraft(selected.draft_id, {
-        idempotency_key: idemKey,
-        edited_body: editedBody,
-        commit_preference: commitPref,
-      });
-      await onRefreshAll();
-    } catch (e) {
-      setActionErr(String(e));
-    } finally {
-      setBusy(false);
-    }
+  function revise(instruction?: string, shortcut = false) {
+    if (busy || stale || !editable || confirmVersion !== null || !body.trim()) return;
+    void run(() => api.reviseDraft(draft.draft_id, instruction, { edited_body: body, expected_version: version }),
+      "未能保存修改，输入已保留。", shortcut || instruction === undefined);
   }
-
-  async function handleDismiss() {
-    if (!selected) return;
-    setBusy(true);
-    setActionErr(null);
-    try {
-      await api.dismissDraft(selected.draft_id);
-      await onRefreshAll();
-    } catch (e) {
-      setActionErr(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const latestRevision = selected?.revisions[selected.revisions.length - 1];
-
-  return (
-    <div className="seam-grid seam-grid--wide">
-      <section className="pane">
-        <div className="pane-head">
-          <h2>待审回复队列</h2>
-          <button type="button" className="btn" onClick={() => setShowSimulator((s) => !s)}>
-            <Inbox size={15} />
-            模拟来信
-          </button>
-        </div>
-
-        {showSimulator && (
-          <div className="pane-body" style={{ flex: "0 0 auto", borderBottom: "1px solid var(--color-rule)" }}>
-            <div className="field-group">
-              <label className="field-label">发件人称呼</label>
-              <input className="input" value={simName} onChange={(e) => setSimName(e.target.value)} />
-            </div>
-            <div className="field-group">
-              <label className="field-label">外部地址（匹配联系人偏好）</label>
-              <input className="input" value={simSender} onChange={(e) => setSimSender(e.target.value)} />
-            </div>
-            <div className="field-group">
-              <label className="field-label">主题</label>
-              <input className="input" value={simSubject} onChange={(e) => setSimSubject(e.target.value)} />
-            </div>
-            <div className="field-group">
-              <label className="field-label">来信内容</label>
-              <textarea className="textarea" value={simBody} onChange={(e) => setSimBody(e.target.value)} />
-            </div>
-            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void handleSimulateIngest()}>
-              投入沙箱渠道并自动拟稿
-            </button>
+  useEffect(() => {
+    if (readOnly || confirmVersion === null) return;
+    if (!editable || confirmVersion !== version || stale) { cancel(); return; }
+    if (seconds === null) return;
+    const timer = window.setTimeout(() => {
+      if (seconds > 1) { setSeconds(seconds - 1); return; }
+      setSeconds(null);
+      void run(() => api.approveSendDraft(draft.draft_id, {
+        idempotency_key: "ui_" + draft.draft_id + "_" + version,
+        expected_version: version, edited_body: body, commit_preference: remember,
+      }), "尚未确认发送结果，请刷新后查看。");
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds, readOnly, editable, api, draft.draft_id, version, confirmVersion, stale, body, remember]);
+  return <section className="stack mail">
+    <div className="action-row spread"><h1>{incoming?.subject || draft.subject || "无主题"}</h1>
+      <span className="quiet">{mailStatus(draft)} · 第 {version} 版</span></div>
+    {incoming && <article className="entry">
+      <div className="action-row"><strong>{incoming.sender_name}</strong><small>{incoming.sender_address}</small>
+        <time dateTime={incoming.received_at}>{stamp(incoming.received_at)}</time></div>
+      <p>{incoming.body_text}</p>
+      {incoming.media_ids?.map((aid,i)=>{
+        const report = reports?.find(r=>r.asset_id===aid);
+        return <div className="action-row" key={aid}>
+          <a href={"#media/"+aid}>{report?.filename || "来信附件 "+(i+1)}</a>
+          {report && <a className="btn" href={"#reports/"+report.id}>{report.state==="pending" ? "核对周报" : "查看周报"}</a>}
+        </div>;
+      })}
+    </article>}
+    <div className="action-row spread"><h2>{incoming ? "回复" : "邮件正文"}</h2>
+      {!dirty && <Collect api={api} projects={projects} kind="draft" id={draft.draft_id} text={draft.body_text} onSaved={() => void onRefreshAll()}/>}</div>
+    {stale && <div className="mail-conflict">
+      <strong role="alert">邮件已更新。下方编辑框保留了你的输入。</strong>
+      <p className="prose">{draft.body_text}</p>
+      <div className="action-row">
+        <button className="btn" disabled={busy} onClick={() => change(draft.body_text, "")}>采用最新正文</button>
+        {editable && dirty && <button className="btn" disabled={busy}
+          onClick={() => change(body, feedback)}>保留我的正文继续编辑</button>}
+      </div>
+    </div>}
+    <label className="field-group"><span className="field-label">收件人 {recipients || "待确认"}</span>
+      <textarea aria-label={incoming ? "回复正文" : "邮件正文"} rows={6} className="textarea" value={body}
+        onChange={e => change(e.target.value, feedback)} readOnly={!editable || stale || busy}/></label>
+    {editable && !stale && dirty && <div className="action-row spread">
+      <small>正文尚未保存</small>
+      <div className="action-row">
+        <button className="btn subtle" disabled={busy} onClick={() => change(draft.body_text, feedback)}>还原正文</button>
+        <button className="btn" disabled={busy || !body.trim()} onClick={() => revise()}>保存修改</button>
+      </div>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    {editable && !stale && <>
+      <div className="action-row mail-shortcuts" role="group" aria-label="快捷改稿">
+        {["简短一点", "去掉落款", ...(canTranslate ? ["改成英文"] : [])].map(rule =>
+          <button key={rule} type="button" className="btn" disabled={busy || !body.trim() || confirmVersion !== null}
+            onClick={() => revise(rule, true)}>{rule === "去掉落款" ? "去落款" : rule === "改成英文" ? "转英文" : rule}</button>)}
+      </div>
+      <form className="action-row" onSubmit={e => {
+        e.preventDefault();
+        if (feedback.trim()) revise(feedback.trim());
+      }}>
+        <input aria-label="修改要求" className="input" placeholder="输入其他修改要求…" value={feedback}
+          onChange={e => change(body, e.target.value)} disabled={busy}/>
+        <button className="btn" disabled={busy || !body.trim() || !feedback.trim()}>修改草稿</button>
+      </form>
+      {!readOnly && draft.proposed_pref_update && <label><input type="checkbox" checked={remember} disabled={busy}
+        onChange={e => setRememberVersion(e.target.checked ? version : null)}/>
+        记住偏好「{draft.proposed_pref_update.replace(/^回复偏好（由改稿反馈提炼）：/, "")}」</label>}
+      <div className="action-row spread">
+        {readOnly ? <>
+          <small role="status">{copied===body && copied?"已复制，请在邮箱中发送。":"只读收件。请在邮箱中回复，再标记处理结果。"}</small>
+          <div className="action-row">
+            <button className="btn" disabled={busy || !body.trim()} onClick={async ()=>{
+              try {await navigator.clipboard.writeText(body);setCopied(body);setError("");}
+              catch {setError("请选中正文手动复制。");}
+            }}>复制回复</button>
+            <button className="btn btn--primary" disabled={busy || dirty || !!feedback.trim()} onClick={()=>
+              void run(()=>api.markHandled(draft.draft_id,version),"状态未更新，请刷新后重试。")}>标记已处理</button>
           </div>
-        )}
-
-        <div className="pane-list">
-          {loading ? (
-            <div className="state-panel">正在读取待审草稿队列…</div>
-          ) : error ? (
-            <div className="state-panel state-panel--error">加载失败：{error}</div>
-          ) : drafts.length === 0 ? (
-            <div className="state-panel">
-              当前无待审草稿。邮箱/IM 渠道可按需插拔；现在可以点击上方「模拟来信」完整体验检索记忆、拟稿、自然语言改稿 Diff 与确认外发闭环。
-            </div>
-          ) : (
-            drafts.map((d) => (
-              <button
-                key={d.draft_id}
-                type="button"
-                className="list-row"
-                aria-current={d.draft_id === selected?.draft_id ? "true" : undefined}
-                onClick={() => setSelectedId(d.draft_id)}
-              >
-                <span className="list-row-title">{d.subject}</span>
-                <span className="list-row-sub">
-                  {d.external_message?.sender_name || d.recipients.join(", ")}
-                </span>
-                <div className="action-row">
-                  <span
-                    className={
-                      d.state === "PENDING_REVIEW"
-                        ? "chip chip--human"
-                        : d.state === "SENT"
-                          ? "chip chip--ok"
-                          : "chip"
-                    }
-                  >
-                    {d.state}
-                  </span>
-                  <span className="measured">v{d.current_version}</span>
-                  <span className="chip chip--instrument">{d.channel}</span>
-                </div>
-              </button>
-            ))
-          )}
+        </> : <>
+        <button className="btn subtle" disabled={busy || dirty} onClick={() =>
+          void run(() => api.dismissDraft(draft.draft_id, version), "未能忽略，请重试。")}>忽略</button>
+        <button className="btn btn--primary" disabled={busy || !recipients || !body.trim()} onClick={() => setConfirmVersion(version)}>
+          <Send size={15}/>{sandbox ? "核对并模拟发送" : "核对并发送"}</button></> }
+      </div>
+      {!readOnly && confirmVersion === version && <Dialog title={sandbox ? "确认模拟发送" : "确认发送"} close={cancel} busy={busy}>
+        <div className="project-fields mail-form">
+          <strong>收件人 {recipients}</strong><span>{draft.subject}</span><p className="prose">{body}</p>
+          {draft.attachments.length > 0 && <p>附件 {draft.attachments.length} 个</p>}
+          {sandbox && <small>只记录模拟结果，收件人不会收到邮件。</small>}
+          {busy ? <p role="status">正在提交…</p> : seconds === null ? <div className="action-row spread">
+            <button className="btn" onClick={cancel}>返回修改</button>
+            <button className="btn btn--primary" onClick={() => setSeconds(5)}>{sandbox ? "确认模拟发送" : "确认发送"}</button>
+          </div> : <div className="action-row spread"><span role="status">{seconds} 秒后提交</span>
+            <button className="btn" onClick={cancel}>撤销发送</button></div>}
         </div>
-      </section>
-
-      <section className="pane">
-        <div className="pane-head">
-          <h2>{selected ? `草稿审阅：${selected.subject}` : "审核详情"}</h2>
-          {selected && <span className="measured">{selected.draft_id}</span>}
-        </div>
-        <div className="pane-body">
-          {actionErr && <div className="state-panel state-panel--error">{actionErr}</div>}
-          {!selected ? (
-            <div className="state-panel">从左侧选择一条待审草稿，或先点击「模拟来信」生成一条测试草稿。</div>
-          ) : (
-            <>
-              <div className="field-group">
-                <span className="field-label">对方原消息</span>
-                <div className="pane pane--deep" style={{ padding: "var(--space-sm)", borderRadius: "var(--radius-pill)", border: "1px solid var(--color-rule)" }}>
-                  <div className="action-row" style={{ justifyContent: "space-between", marginBottom: "var(--space-xs)" }}>
-                    <strong>{selected.external_message?.sender_name}</strong>
-                    <span className="measured">{selected.external_message?.sender_address}</span>
-                  </div>
-                  <p style={{ color: "var(--color-ink-2)", fontSize: "var(--text-sm)" }}>
-                    {selected.external_message?.body_text}
-                  </p>
-                </div>
-              </div>
-
-              <div className="action-row">
-                <span className="field-label">命中记忆依据：</span>
-                {selected.cited_memory_ids.length === 0 ? (
-                  <span className="list-row-sub">本次未命中额外 L1 记忆，仅应用 L0 偏好</span>
-                ) : (
-                  selected.cited_memory_ids.map((id) => (
-                    <span key={id} className="chip chip--instrument">
-                      {id}
-                    </span>
-                  ))
-                )}
-              </div>
-
-              <div className="field-group">
-                <label className="field-label">
-                  当前拟定回复（第 v{selected.current_version} 版 · 可直接微调，也可在下方用自然语言让助手重写）
-                </label>
-                <textarea
-                  className="textarea"
-                  style={{ minHeight: "150px" }}
-                  value={editedBody}
-                  disabled={selected.state === "SENT" || selected.state === "DISMISSED"}
-                  onChange={(e) => setEditedBody(e.target.value)}
-                />
-              </div>
-
-              {latestRevision?.diff_unified && (
-                <div className="field-group">
-                  <span className="field-label">
-                    本轮改稿 Diff（基于反馈：{latestRevision.user_feedback}）
-                  </span>
-                  {renderDiffLines(latestRevision.diff_unified)}
-                </div>
-              )}
-
-              {selected.proposed_pref_update && selected.state !== "SENT" && (
-                <label className="action-row" style={{ cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={commitPref}
-                    onChange={(e) => setCommitPref(e.target.checked)}
-                  />
-                  <span className="chip chip--human">沉淀为长期偏好记忆</span>
-                  <span className="list-row-sub">{selected.proposed_pref_update}</span>
-                </label>
-              )}
-
-              {selected.state !== "SENT" && selected.state !== "DISMISSED" ? (
-                <>
-                  <div className="field-group">
-                    <label className="field-label">不满意？用自然语言告诉助手哪里需要修改</label>
-                    <div className="action-row">
-                      <input
-                        className="input"
-                        value={feedback}
-                        onChange={(e) => setFeedback(e.target.value)}
-                        placeholder="例如：语气太客气了，直接点，补充明天上午发完整仿真曲线"
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") void handleRevise();
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={busy || !feedback.trim()}
-                        onClick={() => void handleRevise()}
-                      >
-                        <RefreshCw size={15} />
-                        重新拟稿
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="action-row" style={{ justifyContent: "space-between", paddingTop: "var(--space-xs)" }}>
-                    <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void handleDismiss()}>
-                      <X size={15} />
-                      忽略不发
-                    </button>
-                    <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void handleApproveSend()}>
-                      <Send size={15} />
-                      审核通过并正式发送
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="action-row">
-                  <span className="chip chip--ok">
-                    <Check size={14} />
-                    状态：{selected.state}
-                  </span>
-                  {selected.sent_at && <span className="measured">sent at {selected.sent_at}</span>}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </section>
-    </div>
-  );
+      </Dialog>}
+    </>}
+    {draft.sent_at && <span className="quiet">{stamp(draft.sent_at)}{sandbox ? " 完成模拟发送，收件人未收到邮件。" : " 已发送"}</span>}
+    {!!citations.length && <details><summary>相关笔记</summary>{citations.map(f => <p key={f.fact_id}>{f.title}</p>)}</details>}
+    {!dirty && <Changes draft={draft}/>}
+    {draft.revisions.length > 1 && <details><summary>历史版本</summary>
+      {draft.revisions.slice(0, -1).reverse().map(r => <article className="entry" key={r.revision_id}>
+        <div className="action-row spread"><small>第 {r.version} 版 · {stamp(r.created_at)}</small>
+          {editable && !stale && !dirty && <button className="btn subtle" disabled={busy}
+            onClick={() => change(r.body_text, "")}>用这版编辑</button>}</div>
+        <p className="prose">{r.body_text}</p>
+      </article>)}
+    </details>}
+  </section>;
 }

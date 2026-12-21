@@ -260,37 +260,33 @@ class MockHarnessClient:
                 {
                     "turn_id": turn_id,
                     "kind": "item/commandExecution/requestApproval",
-                    "summary": "高危命令拦截：请求在目标服务器执行变更命令",
+                    "summary": "这是审批演示。是否同意修改服务器？本次不会实际执行。",
                     "command_or_payload": prompt[:240],
                 }
             )
             tool_events.append({"event": "approval", "approved": approved})
             if not approved:
-                denied_text = "操作已被你拒绝，未在服务器上执行任何变更。"
+                denied_text = "演示结束。你拒绝了这项操作，服务器没有改动。"
                 await on_delta({"turn_id": turn_id, "delta": denied_text, "item_type": "text"})
                 return TurnResult(thread_id=thread_id, turn_id=turn_id, text=denied_text, tool_events=tool_events)
 
         att_notes = ""
         if attachments:
-            lines = [
-                f"- `{a['filename']}` ({a['media_kind']}): {a.get('l1_summary') or '已入库待解析'}"
-                for a in attachments
-            ]
-            att_notes = "\n\n**已结合本次多模态附件：**\n" + "\n".join(lines)
+            att_notes = f"\n\n本次有 {len(attachments)} 个附件，演示中未分析文件内容。"
 
         if "公式" in prompt or "latex" in lowered:
             reply = (
-                "已收到你的科研分析请求。下面是一段示例公式与收敛监控说明：\n\n"
+                "这里用一个公式演示怎样从电流曲线估算收集电荷。\n\n"
                 "$$Q_{\\text{coll}} = \\int_0^{t_c} I_{\\text{SEE}}(t)\\,dt$$\n\n"
-                "- 当前运行在 `mock` 本地联调模式；切换 `ATLAS_HARNESS_MODE=codex` 即可直连 Linux `codex app-server`。"
+                "把扣除背景后的电流对时间积分，就得到这段时间内的收集电荷。"
+                "比较两组结果时，先看积分的起止时间是否一致。"
                 f"{att_notes}"
             )
         else:
-            snippet = prompt.strip().splitlines()[-1][:140]
             reply = (
-                f"已收到并按独立泳道处理：`{snippet}`\n\n"
-                "- 上下文已受 L0/L1 预算护栏控制，未混入其他泳道历史。\n"
-                "- 生产部署到 16c32g Linux 服务器后将由 Magpie 中转的官方 `codex app-server` 执行完整工具链。"
+                "这是演示回复，未实际分析你的材料或执行操作。\n\n"
+                "比如，汇报一次实验时，可以先说观察到了什么，再列出支持这个判断的数据，"
+                "最后说明还有哪些问题需要验证。"
                 f"{att_notes}"
             )
 

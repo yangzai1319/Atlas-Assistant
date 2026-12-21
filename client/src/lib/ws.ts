@@ -66,6 +66,7 @@ export class AtlasWsClient {
     };
 
     ws.onclose = () => {
+      if (this.closedManually) return;
       this.onStatus("closed");
       if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
       if (!this.closedManually) {

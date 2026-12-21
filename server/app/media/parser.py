@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.media.pdf import extract_pdf
 from app.db.repository import Repository
 
 
@@ -80,25 +81,7 @@ def _parse_document_file(path: Path, filename: str) -> tuple[str, str, dict[str,
         return summary, raw, {"line_count": len(raw.splitlines()), "parser": "plain-text"}
 
     if ext == ".pdf":
-        # Prefer PyMuPDF if available (fast CPU path on 16c32g)
-        try:
-            import fitz  # type: ignore[import-not-found]
-
-            doc = fitz.open(path)
-            pages_md: list[str] = []
-            for idx, page in enumerate(doc, start=1):
-                pages_md.append(f"## Page {idx}\n\n{page.get_text('text').strip()}")
-            full_md = f"# {filename}\n\n" + "\n\n".join(pages_md)
-            summary = f"PDF 文档 `{filename}`：共 {len(doc)} 页，已提取全文（PyMuPDF）。"
-            return summary, full_md, {"page_count": len(doc), "parser": "pymupdf"}
-        except Exception:  # noqa: BLE001
-            pass
-
-        summary = (
-            f"PDF 文档 `{filename}`（{path.stat().st_size} bytes）：已归档原件；"
-            "安装可选 `[media]` 依赖（PyMuPDF / Docling / MinerU）后自动提取公式与全文。"
-        )
-        return summary, f"# {filename}\n\n{summary}\n", {"parser": "metadata-only"}
+        return extract_pdf(path, filename)
 
     summary = f"文档 `{filename}`（{path.stat().st_size} bytes）已入库，支持原文下载与可选 Docling 解析。"
     return summary, f"# {filename}\n\n{summary}\n", {"parser": "metadata-only"}
@@ -207,7 +190,8 @@ def _parse_video_or_audio(
 class MediaParser:
     """Runs CPU-safe parsing tasks and persists compact L1 summaries + L2 Markdown artifacts."""
 
-    def __init__(self, repo: Repository, settings: Settings) -> None:
+    def __init__(self, repo: Repository, settings: Settings, *, harness=None) -> None:
+        self.harness = harness
         self.repo = repo
         self.settings = settings
 
@@ -260,6 +244,9 @@ class MediaParser:
                 metadata_patch=meta,
                 parse_error=None,
             )
+            if updated and path.suffix.lower() == ".pdf":
+                from app.reports import prepare_report
+                await prepare_report(self.settings, updated, harness=self.harness)
             return updated or asset
         except Exception as exc:  # noqa: BLE001
             updated = await self.repo.update_media_parse(

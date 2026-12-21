@@ -46,7 +46,41 @@ def _edit(api: TestClient, project: str, collection: str, item_id: str, data: di
 
 def test_projects_require_authentication(client: TestClient) -> None:
     assert client.get(P).status_code in (401, 403)
+    assert client.get("/api/v1/desk").status_code in (401, 403)
+    assert client.get("/api/v1/drafts?summary=true").status_code in (401, 403)
     assert client.post(P, json=PROJECT).status_code in (401, 403)
+
+
+def test_desk_shows_only_open_active_work(api: TestClient, project: str) -> None:
+    ev = _create(api, f"{project}/evidence", MANUAL)
+    decision = _create(api, f"{project}/decisions", {"title": "复测吗", "evidence_id": ev["id"]})
+    _create(api, f"{project}/actions", {**ACTION, "status": "blocked", "prerequisite": "缺原图"})
+    _create(api, f"{project}/milestones", {"title": "交稿", "due_date": "2030-04-01"})
+    _create(api, f"{project}/milestones", {"title": "无日期"})
+    _create(api, f"{project}/actions", ACTION)
+    items = {i["section"]: i for i in api.get("/api/v1/desk").json()["items"]}
+    assert items["decisions"]["id"] == decision["id"]
+    assert items["decisions"]["detail"] == MANUAL["summary"]
+    assert items["actions"]["detail"] == "缺原图"
+    assert items["milestones"]["due_date"] == "2030-04-01"
+    assert len(api.get("/api/v1/desk").json()["items"]) == 3
+    assert api.put(project, json={**PROJECT, "status": "paused"}).is_success
+    assert api.get("/api/v1/desk").json()["items"] == []
+
+
+def test_discussion_gets_only_its_own_project_context(api: TestClient, project: str, monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    harness = api.app.state.harness
+    turn = AsyncMock(wraps=harness.run_turn)
+    monkeypatch.setattr(harness, "run_turn", turn)
+    pid = project.split("/")[-1]
+    topic = api.post("/api/v1/lanes", json={"title": "讨论", "metadata": {"project_id": pid}}).json()["lane"]
+    for lane in [topic["lane_id"], "chat:general"]:
+        assert api.post(f"/api/v1/lanes/{lane}/messages", json={"content_md": "从哪里开始？"}).is_success
+    first, second = [call.kwargs["prompt"] for call in turn.await_args_list]
+    assert PROJECT["goal"] in first and PROJECT["name"] in first
+    assert "[课题背景" not in second and PROJECT["goal"] not in second
 
 
 def test_new_project_has_actionable_suggestions(api: TestClient, project: str) -> None:
@@ -116,6 +150,10 @@ def test_real_sources_and_completing_draft_action_never_sends(api: TestClient, p
         "/api/v1/inbox/ingest",
         json={"channel": "sandbox", "sender_address": "review@example.test", "body_text": "请确认复核结果。"},
     ).json()["draft"]
+    [summary] = api.get("/api/v1/drafts?summary=true").json()["drafts"]
+    assert summary["draft_id"] == draft["draft_id"]
+    assert set(summary) == {"draft_id", "state", "updated_at", "contact_id", "sender_name", "subject", "received_at"}
+    assert not api.get("/api/v1/drafts?summary=true&state=SENT").json()["drafts"]
     refs = {
         "message": turn.json()["user_message"]["message_id"],
         "media": upload.json()["asset"]["asset_id"],

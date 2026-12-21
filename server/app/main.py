@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +30,10 @@ from pydantic import BaseModel, Field
 from app.auth import get_current_actor, issue_device_token, verify_bearer_token
 from app.channels.base import ChannelRegistry, SandboxChannelAdapter
 from app.channels.draft_fsm import DraftOrchestrator, OutboxDispatcher
+from app.channels.imap import ImapInboxPoller
+from app.channels.imap_review import create_review
 from app.config import Settings
+from app.db.autonomy import transaction
 from app.db.repository import Repository, utc_now
 from app.harness.codex_client import build_harness
 from app.harness.context_guard import ContextGuard
@@ -39,8 +45,14 @@ from app.memory.retriever import MemoryRetriever
 from app.memory.vault_sync import VaultManager, estimate_tokens
 from app.ops.probes import run_readonly_probe
 from app.projects import router as projects_router
+from app.reports import prepare_report, router as reports_router
+from app.notes import router as notes_router
+from app.people import refresh_student, router as people_router
+from app.workspace_actions import router as workspace_actions_router
 from app.autonomy import router as autonomy_router
 from app.ws_hub import WebSocketHub
+
+logger = logging.getLogger("atlas.gateway")
 
 
 # ── Request Schemas ──────────────────────────────────────────────────────
@@ -81,11 +93,25 @@ class IngestExternalRequest(BaseModel):
     media_ids: list[str] = Field(default_factory=list)
 
 
+class ComposeDraftRequest(BaseModel):
+    channel: str = "sandbox"
+    recipients: list[str] = Field(min_length=1)
+    subject: str
+    body_text: str
+
+
 class ReviseDraftRequest(BaseModel):
-    user_feedback: str
+    user_feedback: str | None = None
+    edited_body: str | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class HandledDraftRequest(BaseModel):
+    expected_version: int = Field(strict=True, ge=1, le=2**63 - 1)
 
 
 class ApproveSendDraftRequest(BaseModel):
+    expected_version: int | None = Field(default=None, ge=1)
     idempotency_key: str | None = None
     edited_body: str | None = None
     edited_subject: str | None = None
@@ -120,6 +146,51 @@ class UpsertContactRequest(BaseModel):
 class DecideApprovalRequest(BaseModel):
     approved: bool
     note: str | None = None
+
+
+async def _finish_imap_review(app: FastAPI, draft_id: str) -> None:
+    state = app.state
+    draft = await state.repo.get_draft_task(draft_id)
+    message = draft["external_message"]
+    retry_pdf = False
+    for asset_id in message["media_ids"]:
+        asset = await state.repo.get_media_asset(asset_id)
+        previously_failed = asset["parse_status"] == "failed"
+        if asset["parse_status"] != "ready":
+            asset = await state.media_parser.parse_asset(asset_id)
+        if asset["parse_status"] != "ready":
+            if previously_failed and asset["parse_status"] == "failed":
+                await state.repo.log_audit("imap.pdf_failed", "worker", draft_id, {"asset_id": asset_id})
+            else:
+                retry_pdf = True
+            continue
+        await prepare_report(state.settings, asset, message, harness=state.harness)
+    if message.get("contact_id"):
+        async with transaction(state.settings) as db:
+            await refresh_student(db, message["contact_id"], datetime.now(timezone.utc))
+    latest = await state.repo.get_draft_task(draft_id)
+    await state.hub.publish("draft.updated", latest, latest["lane_id"])
+    if retry_pdf:
+        raise RuntimeError("PDF 解析待重试")
+
+
+async def _poll_imap_once(app: FastAPI) -> int:
+    return await app.state.imap_poller.poll_once(
+        partial(create_review, app.state.drafts), partial(_finish_imap_review, app),
+    )
+
+
+async def _imap_loop(app: FastAPI) -> None:
+    while True:
+        try:
+            processed = await _poll_imap_once(app)
+            if processed:
+                logger.info("IMAP intake processed %s message(s)", processed)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("IMAP intake unavailable, will retry on the next interval")
+        await asyncio.sleep(app.state.settings.imap_poll_interval_sec)
 
 
 # ── Application Factory ──────────────────────────────────────────────────
@@ -161,11 +232,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             repo=repo,
             vault=vault,
             retriever=retriever,
+            harness=harness,
             outbox=outbox,
             publish=hub.publish,
         )
         media_vault = MediaVault(repo, cfg)
-        media_parser = MediaParser(repo, cfg)
+        media_parser = MediaParser(repo, cfg, harness=harness)
 
         # Ensure default primary chat lane exists
         if not await repo.get_lane("chat:general"):
@@ -185,16 +257,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.drafts = drafts
         app.state.media_vault = media_vault
         app.state.media_parser = media_parser
+        app.state.imap_poller = ImapInboxPoller(cfg, repo)
+        await app.state.imap_poller.initialize()
+        imap_task = asyncio.create_task(_imap_loop(app)) if cfg.imap_enabled else None
 
         # Record initial read-only host snapshot on boot
         await run_readonly_probe(repo, cfg)
         try:
             yield
         finally:
+            if imap_task:
+                imap_task.cancel()
+                await asyncio.gather(imap_task, return_exceptions=True)
             await repo.close()
 
     app = FastAPI(title="Atlas Personal Research Assistant", version="0.1.0", lifespan=lifespan)
     app.include_router(projects_router)
+    app.include_router(reports_router)
+    app.include_router(people_router)
+    app.include_router(notes_router)
+    app.include_router(workspace_actions_router)
     app.include_router(autonomy_router)
     app.add_middleware(
         CORSMiddleware,
@@ -210,6 +292,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Quote-Match"],
     )
 
     # ── Health & Auth ────────────────────────────────────────────────────
@@ -249,13 +332,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await ws.close(code=4401)
             return
         hub: WebSocketHub = ws.app.state.hub
-        await hub.connect(ws, after_seq=after_seq)
         try:
+            await hub.connect(ws, after_seq=after_seq)
             while True:
                 msg = await ws.receive_text()
                 if msg == "ping":
                     await ws.send_json({"event_type": "pong", "time": utc_now()})
         except WebSocketDisconnect:
+            return
+        finally:
             await hub.disconnect(ws)
 
     # ── Lanes & Chat ─────────────────────────────────────────────────────
@@ -522,6 +607,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         _actor: dict[str, Any] = Depends(get_current_actor),
     ) -> dict[str, Any]:
+        if body.channel != "sandbox":
+            raise HTTPException(422, "手动模拟来信仅支持 sandbox 渠道")
+        repo = request.app.state.repo
+        attachments = []
+        for aid in dict.fromkeys(body.media_ids):
+            asset = await repo.get_media_asset(aid)
+            if not asset:
+                raise HTTPException(422, "找不到来信附件，请重新上传")
+            attachments.append(asset)
         draft = await request.app.state.drafts.ingest_and_create_draft(
             channel=body.channel,
             sender_address=body.sender_address,
@@ -531,14 +625,63 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             external_thread_id=body.external_thread_id,
             media_ids=body.media_ids,
         )
+        reports = []
+        if attachments:
+            message = draft["external_message"]
+            for asset in attachments:
+                if asset["parse_status"] in ("pending", "processing"):
+                    asset = await repo.get_media_asset(asset["asset_id"])
+                rid = await prepare_report(request.app.state.settings, asset, message, harness=request.app.state.harness)
+                if rid and rid not in reports:
+                    reports.append(rid)
+        if draft["external_message"].get("contact_id"):
+            async with transaction(request.app.state.settings) as db:
+                await refresh_student(db, draft["external_message"]["contact_id"], datetime.now(timezone.utc))
+        return {"draft": draft, "report_ids": reports}
+
+    @app.get("/api/v1/inbox/status")
+    async def inbox_status(
+        request: Request,
+        _actor: dict[str, Any] = Depends(get_current_actor),
+    ) -> dict[str, Any]:
+        return request.app.state.imap_poller.status()
+
+    @app.post("/api/v1/inbox/poll")
+    async def poll_inbox(
+        request: Request,
+        _actor: dict[str, Any] = Depends(get_current_actor),
+    ) -> dict[str, Any]:
+        if not request.app.state.settings.imap_enabled:
+            return {"enabled": False, "processed": 0, "message": "真实邮箱入口尚未启用，当前仍使用模拟来信。"}
+        try:
+            processed = await _poll_imap_once(request.app)
+        except RuntimeError:
+            raise HTTPException(503, request.app.state.imap_poller.error) from None
+        return {"enabled": True, "processed": processed, "error": request.app.state.imap_poller.error}
+
+    @app.post("/api/v1/drafts/compose", status_code=status.HTTP_201_CREATED)
+    async def compose_draft(
+        body: ComposeDraftRequest,
+        request: Request,
+        _actor: dict[str, Any] = Depends(get_current_actor),
+    ) -> dict[str, Any]:
+        try:
+            draft = await request.app.state.drafts.compose_draft(
+                channel=body.channel, recipients=body.recipients, subject=body.subject, body_text=body.body_text,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"draft": draft}
 
     @app.get("/api/v1/drafts")
     async def list_drafts(
         request: Request,
         state: str | None = None,
+        summary: bool = False,
         _actor: dict[str, Any] = Depends(get_current_actor),
     ) -> dict[str, Any]:
+        if summary:
+            return {"drafts": await request.app.state.repo.draft_summaries(state)}
         items = await request.app.state.repo.list_draft_tasks(state=state)
         return {"drafts": items}
 
@@ -564,6 +707,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             draft = await request.app.state.drafts.revise_draft(
                 draft_id,
                 user_feedback=body.user_feedback,
+                edited_body=body.edited_body,
+                expected_version=body.expected_version,
                 actor=str(actor.get("sub", "owner")),
             )
             return {"draft": draft}
@@ -584,6 +729,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 draft_id,
                 actor=str(actor.get("sub", "owner")),
                 idempotency_key=body.idempotency_key,
+                expected_version=body.expected_version,
                 edited_body=body.edited_body,
                 edited_subject=body.edited_subject,
                 commit_preference=body.commit_preference,
@@ -596,17 +742,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    @app.post("/api/v1/drafts/{draft_id}/dismiss")
-    async def dismiss_draft(
+    @app.post("/api/v1/drafts/{draft_id}/handled")
+    async def handle_draft(
         draft_id: str,
+        body: HandledDraftRequest,
         request: Request,
         actor: dict[str, Any] = Depends(get_current_actor),
     ) -> dict[str, Any]:
         try:
-            draft = await request.app.state.drafts.dismiss_draft(draft_id, actor=str(actor.get("sub", "owner")))
+            draft = await request.app.state.drafts.mark_handled(
+                draft_id, actor=str(actor.get("sub", "owner")), expected_version=body.expected_version,
+            )
+            return {"draft": draft}
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/v1/drafts/{draft_id}/dismiss")
+    async def dismiss_draft(
+        draft_id: str,
+        request: Request,
+        expected_version: int | None = Query(default=None, ge=1),
+        actor: dict[str, Any] = Depends(get_current_actor),
+    ) -> dict[str, Any]:
+        try:
+            draft = await request.app.state.drafts.dismiss_draft(
+                draft_id, actor=str(actor.get("sub", "owner")), expected_version=expected_version,
+            )
             return {"draft": draft}
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     # ── Tiered Memory & Contacts ─────────────────────────────────────────
 
@@ -685,6 +853,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not deleted:
             raise HTTPException(status_code=404, detail="Memory fact not found")
         return {"deleted": True, "fact_id": fact_id}
+
+    @app.delete("/api/v1/contacts/{cid}")
+    async def remove_contact(request: Request, cid: str, actor: dict[str, Any] = Depends(get_current_actor)):
+        async with transaction(request.app.state.settings) as db:
+            await db.execute("UPDATE external_messages SET contact_id=NULL WHERE contact_id=?", (cid,))
+            await db.execute("""UPDATE weekly_reports SET version=version+1, basis='联系人已删除，请重新选择'
+                             WHERE contact_id=? AND state='pending'""", (cid,))
+            deleted = await db.execute("DELETE FROM contacts WHERE contact_id=?", (cid,))
+            await db.execute("""UPDATE autonomy_notices SET closed_at=? WHERE closed_at IS NULL
+                AND kind IN ('student_followup','student_quiet') AND json_extract(payload,'$.contact_id')=?""",
+                (utc_now(), cid))
+            if not deleted.rowcount:
+                raise HTTPException(404, "联系人已删除")
+            await db.execute("INSERT INTO audit_log(action,actor,target_id,detail_json,created_at) VALUES('contact.deleted',?,?,?,?)",
+                             (actor["sub"], cid, "{}", utc_now()))
+        return {"deleted": True}
 
     @app.get("/api/v1/contacts")
     async def list_contacts(

@@ -36,6 +36,8 @@ class SandboxChannelAdapter:
         self.sent_ledger: list[dict[str, Any]] = []
 
     async def send(self, payload: SendPayload) -> dict[str, Any]:
+        if payload.channel != self.name:
+            raise PermissionError("沙箱仅接受模拟渠道")
         receipt = {
             "provider": self.name,
             "external_message_id": f"sbx_sent_{uuid.uuid4().hex[:10]}",
@@ -60,9 +62,6 @@ class ChannelRegistry:
     def get(self, channel_name: str) -> ChannelAdapter:
         if channel_name in self._adapters:
             return self._adapters[channel_name]
-        # Fall back to sandbox if an unconfigured external channel is tested in dry-run mode
-        if "sandbox" in self._adapters:
-            return self._adapters["sandbox"]
         raise KeyError(f"No outbound adapter registered for channel: {channel_name}")
 
     def list_channels(self) -> list[str]:

@@ -154,6 +154,16 @@ class LaneRouter:
             system_instructions += f"\n## [Previous Checkpoint]\n{lane['checkpoint_summary']}\n"
 
         prompt_parts: list[str] = []
+        project_id = lane["metadata"].get("project_id") if lane["lane_type"] == "chat" else None
+        if isinstance(project_id, str) and project_id:
+            async with self.repo.conn.execute(
+                "SELECT name, goal FROM projects WHERE project_id=?", (project_id,)
+            ) as cursor:
+                project = await cursor.fetchone()
+            if project:
+                prompt_parts.append(
+                    f"[课题背景，仅作参考]\n{project['name']}\n{project['goal'][:600]}"
+                )
         if memory_lines:
             prompt_parts.append("[Recalled Long-Term Memory]\n" + "\n".join(memory_lines))
         if attachments:

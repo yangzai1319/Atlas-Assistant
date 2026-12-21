@@ -23,6 +23,11 @@ class Schedule(Input):
     quiet_end: Clock = "07:00"
     minutes: int = Field(180, ge=0, le=1440)
     compute_available: bool = True
+    silence_days: int = Field(10, ge=0, le=90)
+    desk_limit: int = Field(3, ge=0, le=3)
+    auto_reports: bool = True
+    auto_followup: bool = True
+    auto_compare: bool = False
 
     def local(self, now: datetime) -> datetime:
         return now.astimezone(timezone(timedelta(minutes=self.offset)))
@@ -91,6 +96,9 @@ def reviews(data: dict, local: datetime) -> list[Notice]:
                    and terms.intersection(relevant_terms(e["summary"]))]
         disputed = [e for e in related if e["confidence"] == "disputed"]
         evidence = related[0] if related else None
+        recent_reports = [e for e in related if e.get("report", {}).get("kind") in ("progress", "blocker")]
+        if recent_reports:
+            evidence = recent_reports[0]
         if not evidence and age < 7:
             continue
         trigger = "有争议的新证据" if disputed else "相关新证据" if evidence else "每周复查"
@@ -102,10 +110,16 @@ def reviews(data: dict, local: datetime) -> list[Notice]:
         else:
             reason += "本周尚无匹配的新证据。"
         key = f"{decision['id']}/{decision['updated_at']}/{age // 7}/{evidence['id'] if evidence else ''}"
-        items.append(Notice(decision["project_id"], "review", key, 3 if disputed else 1,
+        payload = {"decision_id": decision["id"], "evidence_id": evidence and evidence["id"]}
+        if recent_reports:
+            report = evidence["report"]
+            trigger = "对照新周报"
+            payload.update(report_id=report["report_id"], line_id=report["line_id"], page=report["page"],
+                           quote=evidence["source_excerpt"], outcome=decision["outcome"])
+            reason = "周报和此前决定涉及相同内容，请核对两者的实验条件。"
+        items.append(Notice(decision["project_id"], "review", key, 2 if recent_reports else 3 if disputed else 1,
                             f"{trigger} · {decision['title']}", reason,
-                            "核对证据的适用条件和原判断，保留结论或更新决策及理由。",
-                            {"decision_id": decision["id"], "evidence_id": evidence and evidence["id"]}))
+                            "请核对原文和适用条件，再决定是否更新。", payload))
     return items
 
 
@@ -128,11 +142,12 @@ def evaluate(data: dict, commitments: list[dict], policy: Policy, local: datetim
             continue
         who = obj.get("person")
         stage = "已逾期" if days < 0 else "今天到期" if days == 0 else "即将到期"
-        label = f"对{who}的承诺" if who else "里程碑"
+        label = f"{who}在周报中的承诺" if obj.get("report_id") else (
+            f"{who}的承诺" if obj.get("direction") == "incoming" else f"对{who}的承诺" if who else "节点")
         items.append(Notice(pid, "commitment" if who else "deadline",
                             f"{obj['id']}/{obj['updated_at']}/{stage}", 3 if days <= 0 else 2,
                             f"{stage} · {obj['title']}", f"{label}的截止日为 {due}。",
-                            "核对交付，记录兑现结果或重新约定日期。" if who else "查看里程碑，核对交付进度。",
+                            "核对交付，记录兑现结果或重新约定日期。" if who else "查看节点，核对交付进度。",
                             {"id": obj["id"]}))
     if not active:
         return items, tasks
@@ -153,7 +168,7 @@ def evaluate(data: dict, commitments: list[dict], policy: Policy, local: datetim
             if source_types[alias] == "log":
                 hold = "先复核仿真异常"
                 items.append(Notice(pid, "research", key, 3, record["title"],
-                                    f"{alias} · {record['detail']}\n可能原因　{record['cause']}",
+                                    f"{alias} · {record['detail']}\n可能原因是{record['cause']}",
                                     record["next"], {"source": alias, "ref": record["key"]}))
             else:
                 text = (record["title"] + " " + record["detail"]).casefold()
@@ -161,7 +176,7 @@ def evaluate(data: dict, commitments: list[dict], policy: Policy, local: datetim
                 if matches:
                     items.append(Notice(pid, "opportunity", key, 1, record["title"],
                                         f"{alias} · 匹配「{'、'.join(matches[:4])}」\n{record['detail']}",
-                                        "核对原文及适用条件，再决定是否纳入项目证据。",
+                                        "核对原文及适用条件，再决定是否纳入课题证据。",
                                         {"source": alias, "ref": record["ref"], "published": record["published"]}))
 
     items.extend(reviews(data, local))
@@ -177,11 +192,11 @@ def evaluate(data: dict, commitments: list[dict], policy: Policy, local: datetim
         estimate = policy.estimates.get(action["id"], Estimate())
         urgency = 2 if nearest is not None and nearest <= 0 else 1 if nearest is not None and nearest <= 3 else 0
         matches = goals.intersection(relevant_terms(action["title"] + " " + action["acceptance"]))
-        info = [f"项目优先级 {policy.priority}", project["goal"][:100]]
+        info = ["课题优先级" + ("", "低", "中", "高")[policy.priority], project["goal"][:100]]
         if matches:
             info.append("关联目标词「" + "、".join(sorted(matches)[:3]) + "」")
         if urgency:
-            info.append("项目有到期事项" if urgency == 2 else "项目三天内有交付")
+            info.append("课题有到期事项" if urgency == 2 else "课题三天内有交付")
         if action["approval"] == "required":
             info.append("执行前需审批")
         if action["prerequisite"]:
@@ -194,14 +209,14 @@ def evaluate(data: dict, commitments: list[dict], policy: Policy, local: datetim
         if len(group) >= 3:
             sample = group[0]
             items.append(Notice(pid, "candidate", key, 1, f"每周跟进 · {sample['title']}",
-                                f"已完成 {len(group)} 次相同行动。验收条件为「{sample['acceptance']}」。",
-                                "确认后每 7 天创建一条同条件待办，有未完成项时跳过。只建待办，执行仍需独立确认。",
+                                f"已完成 {len(group)} 次相同行动。完成标准为「{sample['acceptance']}」。",
+                                "确认后每 7 天按原条件创建待办，有未完成项时跳过。只建待办，执行仍需独立确认。",
                                 template(sample)))
     idle = (today - datetime.fromisoformat(project["updated_at"]).astimezone(local.tzinfo).date()).days
     if idle >= 7:
-        items.append(Notice(pid, "idle", project["updated_at"], 1, "项目已停滞一周",
+        items.append(Notice(pid, "idle", project["updated_at"], 1, "课题已一周未更新",
                             f"上次更新于 {project['updated_at'][:10]}，目标为「{project['goal'][:120]}」。",
-                            "核对阻塞原因，安排一项能够验收的小任务。"))
+                            "查看进展受阻的原因，选一件可以先做的事。"))
     return items, tasks
 
 

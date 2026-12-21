@@ -1,10 +1,12 @@
 """Authenticated controls for private reminders and internal task templates."""
 
+import asyncio
 import json
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import Field
 
 from app.auth import get_current_actor
@@ -13,6 +15,8 @@ from app.db.autonomy import history, put, scan, source_types, state, transaction
 from app.db.projects import record_change, rows
 from app.db.repository import new_id
 from app.projects import Input, Text, Title
+from app.people import refresh_student
+from app.media.pdf import preview
 
 router = APIRouter(prefix="/api/v1/autonomy", tags=["autonomy"], dependencies=[Depends(get_current_actor)])
 Actor = Annotated[dict, Depends(get_current_actor)]
@@ -22,6 +26,8 @@ OPEN = "closed_at IS NULL AND choice IS NULL AND released_at IS NOT NULL"
 class Commitment(Input):
     project_id: Title
     person: Title
+    contact_id: Title | None = None
+    direction: Literal["incoming", "outgoing"] = "outgoing"
     title: Title
     due_date: date
 
@@ -50,7 +56,7 @@ def now():
 
 async def require_project(db, pid):
     if not await rows(db, "SELECT 1 FROM projects WHERE project_id=?", pid):
-        raise HTTPException(404, "项目不存在")
+        raise HTTPException(404, "课题不存在")
 
 
 @router.get("/count")
@@ -83,8 +89,19 @@ async def dashboard(request: Request):
             SELECT r.notice_id,r.project_id,r.next_due,r.enabled,n.title
             FROM autonomy_rules r JOIN autonomy_notices n ON n.id=r.notice_id ORDER BY r.next_due
         """)
-        promises = await rows(db, "SELECT * FROM commitments ORDER BY result!='',due_date")
-    return {"projects": projects, "actions": actions, "schedule": schedule, "quiet": schedule.quiet(now()),
+        contacts = await rows(db, "SELECT contact_id,display_name,relationship,addresses_json FROM contacts ORDER BY display_name")
+        for contact in contacts:
+            contact["addresses"] = json.loads(contact.pop("addresses_json"))
+        promises = await rows(db, """SELECT c.*,e.report_id,e.id AS line_id,
+                                      coalesce(t.contact_id,r.contact_id,b.contact_id) AS contact_id,
+                                      CASE WHEN e.id IS NOT NULL THEN 'incoming'
+                                           ELSE coalesce(b.direction,'outgoing') END AS direction FROM commitments c
+                                      LEFT JOIN commitment_parties b ON b.commitment_id=c.id
+                                      LEFT JOIN report_entries e ON e.record_id=c.id
+                                      LEFT JOIN report_entry_targets t ON t.entry_id=e.id
+                                      LEFT JOIN weekly_reports r ON e.report_id=r.id
+                                      ORDER BY c.result!='',c.due_date='',c.due_date""")
+    return {"model_available": cfg.harness_mode == "codex", "contacts": contacts, "projects": projects, "actions": actions, "schedule": schedule, "quiet": schedule.quiet(now()),
             "last": values.get("last"), "sources": source_types(cfg), "plan": values.get("plan", []),
             "notices": notices, "rules": rules, "commitments": promises}
 
@@ -109,9 +126,30 @@ async def check(request: Request):
 @router.put("/schedule")
 async def set_schedule(request: Request, body: Schedule, actor: Actor):
     async with transaction(request.app.state.settings) as db:
+        # Older clients only send the original calendar fields.
+        previous = (await state(db)).get("schedule", {})
+        for name in ("silence_days", "desk_limit", "auto_reports", "auto_followup", "auto_compare"):
+            if name not in body.model_fields_set and name in previous:
+                setattr(body, name, previous[name])
         await put(db, "schedule", body.model_dump())
-        label = (f"UTC 偏移 {body.offset} 分钟 · 晨报 {body.morning} · 免打扰 {body.quiet_start} 至 {body.quiet_end}"
+        if not body.auto_compare:
+            await db.execute("UPDATE comparison_jobs SET status='cancelled' WHERE status IN ('pending','running')")
+            stamp = now().isoformat()
+            closed = await rows(db, """UPDATE autonomy_notices SET closed_at=? WHERE kind='comparison'
+                AND closed_at IS NULL AND choice IS NULL AND released_at IS NULL RETURNING id,project_id""", stamp)
+            for notice in closed:
+                await history(db, stamp, notice["project_id"], "comparison", "closed",
+                              "已关闭资料对照", notice["id"], actor=actor["sub"])
+        if any(previous.get(k) != getattr(body, k) for k in ("auto_followup", "silence_days", "offset")):
+            at = now()
+            for contact in await rows(db, "SELECT contact_id FROM contacts WHERE relationship='student'"):
+                await refresh_student(db, contact["contact_id"], at, body)
+        offset = f"UTC{'+' if body.offset >= 0 else '-'}{abs(body.offset) // 60:02}:{abs(body.offset) % 60:02}"
+        label = (f"{offset} · 晨报 {body.morning} · 免打扰 {body.quiet_start} 至 {body.quiet_end}"
                  f" · 每日 {body.minutes} 分钟 · 算力{'可用' if body.compute_available else '暂停'}")
+        label += (f" · 静默提醒 {str(body.silence_days)+' 天' if body.silence_days else '关闭'}"
+                  f" · 案头 {body.desk_limit} 条 · 周报提取{'开' if body.auto_reports else '关'}"
+                  f" · 跟进稿{'开' if body.auto_followup else '关'} · 资料对照{'开' if body.auto_compare else '关'}")
         await history(db, now().isoformat(), None, "schedule", "configured", label, actor=actor["sub"])
     return body
 
@@ -125,9 +163,10 @@ async def set_policy(request: Request, pid: str, body: Policy, actor: Actor):
         await require_project(db, pid)
         allowed = await rows(db, "SELECT id FROM project_actions WHERE project_id=?", pid)
         if set(body.estimates) - {a["id"] for a in allowed}:
-            raise HTTPException(422, "行动须属于当前项目")
+            raise HTTPException(422, "行动须属于当前课题")
         await put(db, pid, body.model_dump())
-        label = (f"优先级 {body.priority} · 来源 {'、'.join(body.sources) or '无'}"
+        level = {1:"低", 2:"中", 3:"高"}[body.priority]
+        label = (f"优先级 {level} · 来源 {'、'.join(body.sources) or '无'}"
                  f" · 关键词 {'、'.join(body.keywords) or '自动提取'} · {len(body.estimates)} 项估时")
         await history(db, now().isoformat(), pid, "policy", "configured", label, actor=actor["sub"])
     return body
@@ -137,15 +176,38 @@ async def set_policy(request: Request, pid: str, body: Policy, actor: Actor):
 async def promise(request: Request, body: Commitment, actor: Actor):
     async with transaction(request.app.state.settings) as db:
         await require_project(db, body.project_id)
+        if body.contact_id:
+            matches = await rows(db, "SELECT display_name FROM contacts WHERE contact_id=?", body.contact_id)
+            if not matches or matches[0]["display_name"] != body.person:
+                raise HTTPException(409, "联系人已变化，请重新选择")
+        elif body.direction == "incoming":
+            raise HTTPException(422, "请选择作出承诺的成员")
+        else:
+            matches = await rows(db, "SELECT contact_id FROM contacts WHERE display_name=?", body.person)
+            if len(matches) > 1:
+                raise HTTPException(409, "有同名联系人，请选择具体成员")
+            if matches:
+                body.contact_id = matches[0]["contact_id"]
         cid, stamp = new_id("commitment"), now().isoformat()
         await db.execute("""
             INSERT INTO commitments(id,project_id,person,title,due_date,updated_at) VALUES (?,?,?,?,?,?)
         """, (cid, body.project_id, body.person, body.title, body.due_date.isoformat(), stamp))
-        await record_change(db, body.project_id, "commitments", cid, f"向{body.person}承诺「{body.title}」",
+        await db.execute("INSERT INTO commitment_parties VALUES(?,?,?)", (cid, body.contact_id, body.direction))
+        label = f"{body.person}承诺" if body.direction == "incoming" else f"我向{body.person}承诺"
+        await record_change(db, body.project_id, "commitments", cid, f"{label}「{body.title}」",
                             actor["sub"], stamp)
         await history(db, stamp, body.project_id, "commitment", "promised",
                       f"{body.person} · {body.title} · {body.due_date}", actor=actor["sub"])
+        await refresh_student(db, body.contact_id, datetime.fromisoformat(stamp))
     return {"id": cid}
+
+
+async def refresh_promise(db, cid, stamp):
+    linked = await rows(db, """SELECT contact_id FROM commitment_parties WHERE commitment_id=?
+        UNION SELECT r.contact_id FROM report_entries e JOIN weekly_reports r ON r.id=e.report_id
+        WHERE e.record_id=?""", cid, cid)
+    for person in linked:
+        await refresh_student(db, person["contact_id"], datetime.fromisoformat(stamp))
 
 
 @router.put("/commitments/{cid}")
@@ -160,9 +222,11 @@ async def reschedule(request: Request, cid: str, body: Reschedule, actor: Actor)
         if row["due_date"] == due:
             return {"id": cid}
         await db.execute("UPDATE commitments SET due_date=?,updated_at=? WHERE id=?", (due, stamp, cid))
-        label = f"「{row['title']}」从 {row['due_date']} 改为 {due}"
+        label = (f"「{row['title']}」从 {row['due_date']} 改为 {due}" if row["due_date"]
+                 else f"「{row['title']}」约定在 {due} 交付")
         await record_change(db, row["project_id"], "commitments", cid, label, actor["sub"], stamp)
         await history(db, stamp, row["project_id"], "commitment", "rescheduled", label, actor=actor["sub"])
+        await refresh_promise(db, cid, stamp)
     return {"id": cid}
 
 
@@ -179,7 +243,41 @@ async def fulfill(request: Request, cid: str, body: Fulfill, actor: Actor):
         await record_change(db, row["project_id"], "commitments", cid, f"已兑现「{row['title']}」", actor["sub"], stamp)
         await history(db, stamp, row["project_id"], "commitment", "fulfilled",
                       f"{row['title']} · {body.result}", actor=actor["sub"])
+        await refresh_promise(db, cid, stamp)
     return {"id": cid}
+
+
+@router.get("/notices/{nid}/source/{index}")
+async def comparison_source(request: Request, nid: str, index: int):
+    # The client can only address an existing citation, never submit a filename or arbitrary quote.
+    cfg = request.app.state.settings
+    async with transaction(cfg, write=False) as db:
+        records = await rows(db, """SELECT n.payload,m.storage_path FROM autonomy_notices n
+            JOIN project_evidence e ON e.id=json_extract(n.payload,'$.evidence_id') AND e.project_id=n.project_id
+            JOIN media_assets m ON m.asset_id=e.source_ref AND m.asset_id=json_extract(n.payload,'$.asset_id')
+            WHERE n.id=? AND n.kind='comparison' AND n.closed_at IS NULL AND e.source_type='media'
+            AND m.parse_status='ready' AND e.updated_at<=n.created_at AND m.updated_at<=n.created_at""", nid)
+    items = json.loads(records[0]["payload"])["items"] if records else []
+    if not 0 <= index < len(items):
+        raise HTTPException(404, "对照材料已变化")
+    item = items[index]
+    path = Path(records[0]["storage_path"]).resolve()
+    if path.parent != (cfg.media_dir / "blobs").resolve():
+        raise HTTPException(404, "原件不可用")
+    try:
+        if item["page"]:
+            png, match = await asyncio.to_thread(preview, path, item["page"], item["quote"])
+            return Response(png, media_type="image/png",
+                            headers={"Cache-Control":"private, no-store","X-Quote-Match":match})
+        with path.open(encoding="utf-8-sig") as stream:
+            lines = stream.read(50000).split("\n")
+        line = item["line"]
+        if not 1 <= line <= len(lines) or item["quote"] not in lines[line-1]:
+            raise HTTPException(409, "原件已变化")
+        snippet = "\n".join(f"{n:>3}  {lines[n-1]}" for n in range(max(1,line-2),min(len(lines),line+2)+1))
+        return Response(snippet, media_type="text/plain", headers={"Cache-Control":"private, no-store"})
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(422, "原件暂时无法预览") from exc
 
 
 @router.post("/notices/{nid}")

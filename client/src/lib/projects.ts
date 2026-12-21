@@ -8,16 +8,29 @@ export interface Project {
 }
 
 export interface ProjectRow extends Project {
+  latest_change?: string;
   pending_count: number;
   open_count: number;
   blocked_count: number;
   evidence_count: number;
 }
 
+export interface DeskRecord {
+  project_id: string;
+  name: string;
+  owner: string;
+  id: string;
+  section: "decisions" | "actions" | "milestones";
+  title: string;
+  detail: string;
+  updated_at: string;
+  due_date: string | null;
+}
+
 export type Section = "milestones" | "evidence" | "actions" | "decisions";
 export type SourceType = "manual" | "message" | "media" | "snapshot" | "draft";
 
-export const sourceNames = { manual: "手动记录", message: "对话消息", media: "媒体文件", snapshot: "运维快照", draft: "草稿" };
+export const sourceNames = { manual: "手动记录", message: "对话消息", media: "文件", snapshot: "状态记录", draft: "草稿" };
 export const confidenceNames = { unverified: "待核对", supported: "已核对", disputed: "有争议" };
 export const projectStates = { active: "进行中", paused: "已暂停", done: "已完成" };
 export const actionStates = { todo: "待办", blocked: "受阻", done: "已完成" };
@@ -37,6 +50,7 @@ interface Item {
 }
 
 export interface Evidence extends Item {
+  report?: {report_id:string; line_id:string; page:number; kind:string; record_id:string | null};
   summary: string;
   confidence: "unverified" | "supported" | "disputed";
   source_type: SourceType;

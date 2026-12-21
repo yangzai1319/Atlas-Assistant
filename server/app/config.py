@@ -64,6 +64,20 @@ class Settings(BaseSettings):
     ops_watch_paths: list[str] = Field(default_factory=list)
     autonomy_sources: dict[str, str] = Field(default_factory=dict, max_length=32)
 
+    # Read-only inbound mailbox. Disabled by default and never used for sending.
+    imap_enabled: bool = False
+    imap_host: str | None = None
+    imap_port: int = Field(default=993, ge=1, le=65535)
+    imap_username: str | None = None
+    imap_password: str | None = Field(default=None, repr=False)
+    imap_allowed_senders: list[str] = Field(default_factory=list)
+    imap_max_message_bytes: int = Field(default=16 * 1024 * 1024, ge=1, le=64 * 1024 * 1024)
+    imap_mailbox: str = "INBOX"
+    imap_initial_lookback: int = Field(default=0, ge=0, le=100)
+    imap_fetch_limit: int = Field(default=20, ge=1, le=100)
+    imap_timeout_sec: int = Field(default=20, ge=3, le=120)
+    imap_poll_interval_sec: int = Field(default=120, ge=30, le=3600)
+
     @property
     def db_path(self) -> Path:
         return self.data_dir / "atlas.db"

@@ -1,387 +1,351 @@
-import { useRef, useState } from "react";
-import { Archive, Paperclip, Plus, Send, ShieldAlert } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
-import { isTauriRuntime } from "../lib/api";
-import type { ChatMessage, Lane, MediaAsset, OpsApproval } from "../lib/types";
+import { Archive, ArchiveRestore, ArrowUp, Check, Copy, Paperclip, Pencil, Plus, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AutoTextarea } from "../components/AutoTextarea";
 import { RichContent } from "../components/RichContent";
+import { Collect } from "../components/Collect";
+import { Dialog } from "../components/Dialog";
+import { isTauriRuntime, type AtlasApi } from "../lib/api";
+import { problem, stamp } from "../lib/display";
+import type { ChatMessage, Lane, MediaAsset } from "../lib/types";
+import type { WorkspaceData } from "../lib/useWorkspace";
+import "../styles/chat.css";
 
-interface ChatViewProps {
-  api: AtlasApi;
-  lanes: Lane[];
-  activeLaneId: string;
-  messages: ChatMessage[];
-  streamingText: string;
-  mediaMap: Record<string, MediaAsset>;
-  pendingApprovals: OpsApproval[];
-  contextSoftLimit: number;
-  loading: boolean;
-  error: string | null;
-  onSelectLane: (laneId: string) => void;
-  onRefreshAll: () => Promise<void>;
-  onOpenLightbox: (asset: MediaAsset) => void;
+interface Props {
+  api: AtlasApi; data: WorkspaceData; topic?: string; projectId?: string;
+  prefill: string; clearPrefill: () => void; onOpenLightbox: (asset: MediaAsset) => void;
 }
 
-export function ChatView({
-  api,
-  lanes,
-  activeLaneId,
-  messages,
-  streamingText,
-  mediaMap,
-  pendingApprovals,
-  contextSoftLimit,
-  loading,
-  error,
-  onSelectLane,
-  onRefreshAll,
-  onOpenLightbox,
-}: ChatViewProps) {
-  const [draftText, setDraftText] = useState("");
-  const [attachedAssets, setAttachedAssets] = useState<MediaAsset[]>([]);
-  const [newLaneTitle, setNewLaneTitle] = useState("");
-  const [sending, setSending] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+function chatTitle(lane: Lane) {
+  return lane.lane_id === "chat:general" && lane.title === "科研总控对话" ? "日常讨论" : lane.title;
+}
 
-  const activeLane = lanes.find((l) => l.lane_id === activeLaneId) ?? lanes[0];
-  const utilPct = activeLane
-    ? Math.min(100, Math.round((activeLane.est_context_tokens / Math.max(1, contextSoftLimit)) * 100))
-    : 0;
-
-  async function handleCreateLane() {
-    const title = newLaneTitle.trim() || `科研话题 ${lanes.length + 1}`;
-    setActionError(null);
-    try {
-      const { lane } = await api.createLane(title, "chat");
-      setNewLaneTitle("");
-      await onRefreshAll();
-      onSelectLane(lane.lane_id);
-    } catch (e) {
-      setActionError(String(e));
-    }
+export function ChatView(props: Props) {
+  const { data, topic, projectId } = props;
+  const [last] = useState(() => data.lanes[0]?.lane_id);
+  const [archives, setArchives] = useState<Lane[] | null>();
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState("");
+  // Keep the composer and in-flight turn mounted when the new lane gets its URL.
+  const [opened, setOpened] = useState<{ lane: Lane; key: string }>();
+  const [draftKey, setDraftKey] = useState("new");
+  useEffect(() => {
+    if (opened && topic === opened.lane.lane_id) setDraftKey("new/" + topic);
+  }, [opened, topic]);
+  const lanes = opened && !data.lanes.some(l => l.lane_id === opened.lane.lane_id)
+    ? [opened.lane, ...data.lanes] : data.lanes;
+  const selected = topic === "new" ? undefined : lanes.find(l => l.lane_id === (topic || last));
+  const id = selected?.lane_id;
+  const key = id ? (id === opened?.lane.lane_id ? opened.key : id) : [draftKey, topic, projectId].join("/");
+  const projects = new Map(data.projects.map(p => [p.project_id, p.name]));
+  function projectName(lane: Lane) {
+    const pid = lane.metadata?.project_id;
+    return pid && (projects.get(pid) || "关联课题暂不可用");
   }
 
-  async function handleCompact() {
-    if (!activeLane) return;
-    setActionError(null);
+  async function showArchives() {
+    setArchives(null); setError("");
     try {
-      await api.compactLane(activeLane.lane_id);
-      await onRefreshAll();
-    } catch (e) {
-      setActionError(String(e));
-    }
+      const { lanes } = await props.api.listLanes("chat", true);
+      setArchives(current => current === undefined ? undefined : lanes.filter(l => l.status === "archived"));
+    } catch (e) { setError(problem(e, "读取归档失败，请重新打开。")); }
   }
 
-  async function handleAttachClick() {
-    setActionError(null);
-    if (isTauriRuntime()) {
-      setUploading(true);
-      try {
+  async function restore(lane: Lane) {
+    setRestoring(true); setError("");
+    try {
+      await props.api.editChat(lane.lane_id, { status: "active" });
+      await data.refresh();
+      setArchives(undefined);
+    } catch (e) { setError(problem(e, "恢复未完成，请稍后重试。")); }
+    finally { setRestoring(false); }
+  }
+
+  return <div className="seam-grid seam-grid--two discussion">
+    <aside className="pane pane--deep">
+      <div className="pane-head"><h2>对话</h2>
+        <div className="action-row">
+          <button className="btn icon" aria-label="已归档对话" title="已归档对话" onClick={() => void showArchives()}>
+            <ArchiveRestore size={17}/></button>
+          <a href="#chat/new" className="btn"><Plus size={16}/>新对话</a>
+        </div>
+      </div>
+      <div className="pane-list">{lanes.map(l => <a key={l.lane_id} className="list-row"
+        aria-current={id === l.lane_id} href={"#chat/" + l.lane_id}>
+        <strong className="list-row-title">{chatTitle(l)}</strong>
+        {l.metadata?.project_id && <small className="chat-project" title={projectName(l)}>{projectName(l)}</small>}
+        <time dateTime={l.updated_at}>{stamp(l.updated_at)}</time>
+      </a>)}</div>
+    </aside>
+    {archives !== undefined && <Dialog title="已归档对话" close={() => setArchives(undefined)} busy={restoring}>
+      <div className="project-fields">
+        {error ? <p role="alert">{error}</p> : !archives ? <p role="status">正在读取…</p> :
+          !archives.length && <p className="quiet">还没有归档的对话。</p>}
+        {archives?.map(l => <div className="action-row spread chat-archive" key={l.lane_id}>
+          <div><strong>{chatTitle(l)}</strong><small>{projectName(l)}</small></div>
+          <button className="btn" disabled={restoring} onClick={() => void restore(l)}>恢复到列表</button>
+        </div>)}
+      </div>
+    </Dialog>}
+    {topic && topic !== "new" && !selected ? <p role="alert">暂时找不到这段对话。</p> :
+      <Conversation key={key} {...props} topic={id} projectId={selected ? selected.metadata?.project_id : projectId}
+        onArchived={() => {
+          if (opened?.lane.lane_id === id) setOpened(undefined);
+          window.location.hash = "chat/new";
+        }}
+        onCreated={lane => {
+          setOpened({ lane, key });
+          window.location.hash = "chat/" + lane.lane_id;
+        }}
+        name={selected ? chatTitle(selected) : "新对话"}/>}
+  </div>;
+}
+
+type Pending = { after: number; content_md: string; media_ids: string[]; role: "user"; priorStream: string };
+
+// A read started before the POST can finish after both receipts arrive.
+function newer(old: ChatMessage[] | null, next: ChatMessage[]) {
+  return old && (old.at(-1)?.seq ?? 0) > (next.at(-1)?.seq ?? 0) ? old : next;
+}
+
+function matches(message: ChatMessage, pending: Pending) {
+  return message.seq > pending.after && message.role === "user" && message.content_md === pending.content_md
+    && message.media_ids.length === pending.media_ids.length
+    && message.media_ids.every((id, i) => id === pending.media_ids[i]);
+}
+
+function CopyMessage({ text }: { text: string }) {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 2500);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  return <button type="button" className="btn subtle msg-copy" aria-live="polite" onClick={async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("已复制");
+    } catch { setStatus("复制失败，请手动复制"); }
+  }}>{status === "已复制" ? <Check size={15}/> : <Copy size={15}/>}{status || "复制"}</button>;
+}
+
+function Conversation({ api, data, name, topic: id, projectId, prefill, clearPrefill, onOpenLightbox, onCreated, onArchived }:
+  Props & { name: string; onCreated: (lane: Lane) => void; onArchived: () => void }) {
+  const { refresh, revision, projects, assets, stream, approvals } = data;
+  const project = projects.find(p => p.project_id === projectId);
+  const [text, setText] = useState(prefill);
+  const [files, setFiles] = useState<MediaAsset[]>([]);
+  const [uploaded, setUploaded] = useState<MediaAsset[]>([]);
+  const [pending, setPending] = useState<Pending>();
+  const [messages, setMessages] = useState<ChatMessage[] | null>(id ? null : []);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [readError, setReadError] = useState(false);
+  const [action, setAction] = useState<"rename" | "archive">();
+  const [title, setTitle] = useState("");
+  const [actionError, setActionError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const sending = useRef(false);
+  const confirmed = pending && messages?.some(m => matches(m, pending));
+  const lastConfirmed = useRef<Pending | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (confirmed) lastConfirmed.current = pending;
+  }, [confirmed, pending]);
+  const entries = pending && !confirmed ? [...(messages ?? []), pending] : messages;
+  const last = entries?.at(-1);
+  const liveText = id && stream.id === id && last?.role !== "assistant" ? stream.text : "";
+  // An interrupted turn may leave a prefix in the lane's delta buffer.
+  const partial = pending?.priorStream && liveText.startsWith(pending.priorStream)
+    ? liveText.slice(pending.priorStream.length) : liveText;
+  const initial = useRef(prefill);
+  useEffect(() => { if (initial.current) { initial.current = ""; clearPrefill(); } }, [clearPrefill]);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    api.getMessages(id).then(r => {
+      if (!live) return;
+      const next = r.messages.filter(m => m.lane_id === id);
+      setMessages(old => newer(old, next));
+      setReadError(false);
+    }).catch(() => { if (live) setReadError(true); });
+    return () => { live = false; };
+  }, [id, api, revision]);
+
+  useLayoutEffect(() => {
+    const el = log.current!;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    observer.observe(el.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
+
+  function attach(asset: MediaAsset) {
+    setFiles(prev => prev.some(a => a.asset_id === asset.asset_id) ? prev : [...prev, asset]);
+  }
+
+  async function add(files?: File[]) {
+    setBusy("上传中…"); setError("");
+    try {
+      if (!files) {
         const asset = await api.pickAndUploadNativeFile();
-        if (asset) {
-          setAttachedAssets((prev) => [...prev, asset]);
-          await onRefreshAll();
-        }
-      } catch (e) {
-        setActionError(String(e));
-      } finally {
-        setUploading(false);
-      }
-      return;
-    }
-    fileInputRef.current?.click();
-  }
-
-  async function handleBrowserFileChange(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    setUploading(true);
-    setActionError(null);
-    try {
-      for (const file of Array.from(fileList)) {
+        if (asset) attach(asset);
+      } else for (const file of files) {
         const asset = await api.uploadBrowserFile(file);
-        setAttachedAssets((prev) => [...prev, asset]);
+        attach(asset);
       }
-      await onRefreshAll();
-    } catch (e) {
-      setActionError(String(e));
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
+    } catch { setError("上传未完成，请检查文件后重试。"); }
+    finally { setBusy(""); }
   }
 
-  async function handleSend() {
-    if (!activeLane || (!draftText.trim() && attachedAssets.length === 0)) return;
-    setSending(true);
-    setActionError(null);
+  async function send() {
+    if (sending.current || busy || !messages || (!text.trim() && !files.length)) return;
+    sending.current = true;
+    const route = window.location.hash;
+    let laneId = id;
+    const turn: Pending = {
+      after: messages.at(-1)?.seq ?? 0, role: "user", priorStream: stream.id === id ? stream.text : "",
+      content_md: text.trim() || "请整理附件中的要点，注明依据和待核对的地方。",
+      media_ids: files.map(f => f.asset_id),
+    };
+    setBusy("正在回复…"); setError("");
+    setPending(turn); setText(""); setFiles([]);
+    if (files.length) setUploaded(prev => [...prev.filter(a => !turn.media_ids.includes(a.asset_id)), ...files]);
+    follow.current = true;
     try {
-      await api.postMessage(
-        activeLane.lane_id,
-        draftText.trim() || "请解析我刚上传的附件并给出科研要点。",
-        attachedAssets.map((a) => a.asset_id),
-      );
-      setDraftText("");
-      setAttachedAssets([]);
-      await onRefreshAll();
+      if (!laneId) {
+        const { lane } = await api.createLane(Array.from(turn.content_md).slice(0, 40).join(""), "chat",
+          projectId ? { project_id: projectId } : undefined);
+        laneId = lane.lane_id;
+        if (log.current && window.location.hash === route) onCreated(lane);
+      }
+      const { user_message, assistant_message } = await api.postMessage(laneId, turn.content_md, turn.media_ids);
+      if (user_message.lane_id !== laneId || assistant_message.lane_id !== laneId) throw new Error("Lane mismatch");
+      setMessages(old => {
+        const byId = new Map(old?.map(m => [m.message_id, m]));
+        byId.set(user_message.message_id, user_message);
+        byId.set(assistant_message.message_id, assistant_message);
+        return [...byId.values()].sort((a, b) => a.seq - b.seq);
+      });
     } catch (e) {
-      setActionError(String(e));
+      // The server stores the user message before generating the reply.
+      let saved = lastConfirmed.current === turn;
+      if (!saved && laneId && log.current) {
+        try {
+          const result = await api.getMessages(laneId);
+          const history = result.messages.filter(m => m.lane_id === laneId);
+          saved = history.some(m => matches(m, turn));
+          setMessages(old => newer(old, history)); setReadError(false);
+        } catch { setReadError(true); }
+      }
+      if (saved || lastConfirmed.current === turn) setError("消息已保存，请查看对话记录确认回复。");
+      else {
+        setText(text); setFiles(files);
+        setError(problem(e, laneId ? "发送状态待确认，请先核对对话记录。" : "新对话创建失败，请重试。"));
+        // A workspace refresh while offline can unmount the restored draft.
+        if (log.current) return;
+      }
     } finally {
-      setSending(false);
+      sending.current = false;
+      setPending(undefined); setBusy("");
     }
+    if (laneId) void refresh();
   }
 
-  async function handleApprovalDecision(approvalId: string, approved: boolean) {
-    setActionError(null);
+  async function editChat() {
+    if (!id || busy || !action) return;
+    setBusy("保存中…"); setActionError("");
     try {
-      await api.decideApproval(approvalId, approved, approved ? "用户在对话中批准" : "用户在对话中拒绝");
-      await onRefreshAll();
-    } catch (e) {
-      setActionError(String(e));
-    }
+      await api.editChat(id, action === "rename" ? { title: title.trim() } : { status: "archived" });
+      setAction(undefined);
+      if (action === "archive" && log.current) onArchived();
+      await refresh();
+    } catch (e) { setActionError(problem(e, "对话更新未完成，请重试。")); }
+    finally { setBusy(""); }
   }
 
-  const laneApprovals = pendingApprovals.filter((a) => !activeLane || a.lane_id === activeLane.lane_id);
-
-  return (
-    <div className="seam-grid seam-grid--two">
-      <section className="pane">
-        <div className="pane-head">
-          <h2>会话泳道</h2>
-          <span className="measured">{lanes.length} lanes</span>
-        </div>
-        <div className="pane-body" style={{ flex: "0 0 auto", borderBottom: "1px solid var(--color-rule)" }}>
-          <div className="action-row">
-            <input
-              className="input"
-              value={newLaneTitle}
-              onChange={(e) => setNewLaneTitle(e.target.value)}
-              placeholder="新建隔离研究话题..."
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void handleCreateLane();
-              }}
-            />
-            <button type="button" className="btn" onClick={() => void handleCreateLane()}>
-              <Plus size={15} />
-              新建
-            </button>
-          </div>
-        </div>
-        <div className="pane-list">
-          {lanes.length === 0 ? (
-            <div className="state-panel">暂无活动泳道，输入标题新建一条隔离会话。</div>
-          ) : (
-            lanes.map((lane) => (
-              <button
-                key={lane.lane_id}
-                type="button"
-                className="list-row"
-                aria-current={lane.lane_id === activeLane?.lane_id ? "true" : undefined}
-                onClick={() => onSelectLane(lane.lane_id)}
-              >
-                <span className="list-row-title">{lane.title}</span>
-                <div className="action-row">
-                  <span className="chip chip--instrument">{lane.lane_type}</span>
-                  <span className="measured">{lane.est_context_tokens} tok</span>
-                </div>
-              </button>
-            ))
-          )}
-        </div>
-      </section>
-
-      <section className="pane">
-        <div className="pane-head">
-          <div className="field-group">
-            <h2>{activeLane?.title ?? "未选择泳道"}</h2>
-            {activeLane && (
-              <div className="action-row">
-                <span className="measured">
-                  {activeLane.est_context_tokens} / {contextSoftLimit} tok ({utilPct}%)
-                </span>
-                <span className="measured">compactions: {activeLane.compaction_count}</span>
-              </div>
-            )}
-          </div>
-          {activeLane && (
-            <button type="button" className="btn" onClick={() => void handleCompact()}>
-              <Archive size={15} />
-              压缩并轮换线程
-            </button>
-          )}
-        </div>
-
-        {activeLane && (
-          <div style={{ padding: "var(--space-xs) var(--space-md)", borderBottom: "1px solid var(--color-rule)" }}>
-            <div className="meter-track" aria-label="上下文占用率">
-              <div
-                className={utilPct >= 75 ? "meter-fill meter-fill--warn" : "meter-fill"}
-                style={{ transform: `scaleX(${Math.max(0.02, utilPct / 100)})` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {laneApprovals.map((apr) => (
-          <div key={apr.approval_id} className="approval-bar" role="status">
-            <div className="action-row">
-              <ShieldAlert size={16} />
-              <strong>Codex 请求人工批准高危操作</strong>
-              <span className="measured">{apr.approval_id}</span>
-            </div>
-            <div className="list-row-sub">{apr.summary}</div>
-            <pre className="measured" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-              {apr.command_or_payload}
-            </pre>
-            <div className="action-row">
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => void handleApprovalDecision(apr.approval_id, true)}
-              >
-                允许执行
-              </button>
-              <button
-                type="button"
-                className="btn btn--danger"
-                onClick={() => void handleApprovalDecision(apr.approval_id, false)}
-              >
-                拒绝
-              </button>
-            </div>
-          </div>
-        ))}
-
-        <div className="msg-stream">
-          {loading ? (
-            <div className="state-panel">正在加载当前泳道消息与上下文预算…</div>
-          ) : error ? (
-            <div className="state-panel state-panel--error">加载失败：{error}</div>
-          ) : messages.length === 0 && !streamingText ? (
-            <div className="state-panel">
-              当前泳道尚无消息。可输入科研问题（支持 LaTeX 公式渲染），或附带图片、视频、PDF/CSV 文件发送给服务器解析。
-            </div>
-          ) : (
-            <>
-              {messages.map((msg) => (
-                <article
-                  key={msg.message_id}
-                  className={msg.role === "user" ? "msg-entry msg-entry--user" : "msg-entry"}
-                >
-                  <div className="msg-meta">
-                    <span className={msg.role === "user" ? "msg-author--user" : "msg-author--assistant"}>
-                      {msg.role === "user" ? "你" : "Atlas / Codex"}
-                    </span>
-                    <span className="measured">{msg.created_at}</span>
-                  </div>
-                  <RichContent markdown={msg.content_md} />
-                  {msg.media_ids.length > 0 && (
-                    <div className="action-row">
-                      {msg.media_ids.map((aid) => {
-                        const asset = mediaMap[aid];
-                        if (!asset) {
-                          return (
-                            <span key={aid} className="chip">
-                              {aid}
-                            </span>
-                          );
-                        }
-                        if (asset.media_kind === "image") {
-                          return (
-                            <button
-                              key={aid}
-                              type="button"
-                              className="btn"
-                              onClick={() => onOpenLightbox(asset)}
-                            >
-                              查看图片：{asset.filename}
-                            </button>
-                          );
-                        }
-                        if (asset.media_kind === "video") {
-                          return (
-                            <video
-                              key={aid}
-                              className="media-video"
-                              controls
-                              playsInline
-                              poster={api.mediaPosterUrl(asset.asset_id)}
-                              src={api.mediaStreamUrl(asset.asset_id, true)}
-                            />
-                          );
-                        }
-                        return (
-                          <span key={aid} className="chip chip--instrument">
-                            {asset.filename} ({asset.parse_status})
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                </article>
-              ))}
-              {streamingText && (
-                <article className="msg-entry">
-                  <div className="msg-meta">
-                    <span className="msg-author--assistant">Atlas / Codex（流式输出中）</span>
-                  </div>
-                  <RichContent markdown={streamingText} />
-                </article>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="composer">
-          {actionError && <div className="state-panel state-panel--error">{actionError}</div>}
-          {attachedAssets.length > 0 && (
-            <div className="action-row">
-              {attachedAssets.map((a) => (
-                <span key={a.asset_id} className="chip chip--human">
-                  {a.filename} ({a.media_kind})
-                </span>
-              ))}
-            </div>
-          )}
-          <textarea
-            className="textarea"
-            value={draftText}
-            onChange={(e) => setDraftText(e.target.value)}
-            placeholder="向 24H Linux 服务端 Codex 发送指令、科研问题或分析已上传的图像/视频/CSV..."
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-          />
-          <div className="action-row" style={{ justifyContent: "space-between" }}>
-            <div className="action-row">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => void handleBrowserFileChange(e.target.files)}
-              />
-              <button type="button" className="btn" disabled={uploading} onClick={() => void handleAttachClick()}>
-                <Paperclip size={15} />
-                {uploading ? "分片上传中..." : isTauriRuntime() ? "原生分片附文件" : "附带图/视频/文件"}
-              </button>
-              <span className="list-row-sub">Ctrl + Enter 发送</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={sending || (!draftText.trim() && attachedAssets.length === 0)}
-              onClick={() => void handleSend()}
-            >
-              <Send size={15} />
-              {sending ? "执行中..." : "发送指令"}
-            </button>
-          </div>
-        </div>
-      </section>
+  return <section className="pane thread">
+    <div className="pane-head">
+      <div>{project && <a href={"#projects/" + projectId}>{project.name}</a>}<h2>{name}</h2></div>
+      {id && <button className="btn icon" aria-label="重命名或归档对话" title="重命名或归档对话" disabled={!!busy}
+        onClick={() => { setAction("rename"); setTitle(name); setActionError(""); }}><Pencil size={16}/></button>}
+      {id && !!messages?.length && <button type="button" className="btn subtle" disabled={!!busy} onClick={async () => {
+        setBusy("整理中…"); setError("");
+        try { await api.compactLane(id); await refresh(); }
+        catch { setError("整理未完成，请稍后重试。"); } finally { setBusy(""); }
+      }}><Archive size={15}/>整理前文</button>}
     </div>
-  );
+    {action && <Dialog title={action === "rename" ? "重命名对话" : "归档这段对话？"} busy={!!busy} close={() => setAction(undefined)}>
+      <form className="project-fields" onSubmit={e => { e.preventDefault(); void editChat(); }}>
+        {action === "rename" ? <>
+          <label className="field-group">对话名称<input className="input" maxLength={160} required value={title}
+            disabled={!!busy} onChange={e => setTitle(e.target.value)}/></label>
+          <div className="action-row spread">
+            <button type="button" className="btn" disabled={!!busy} onClick={() => { setActionError(""); setAction("archive"); }}>
+              <Archive size={15}/>归档对话</button>
+            <button className="btn btn--primary" disabled={!!busy || !title.trim() || title.trim() === name}>保存名称</button>
+          </div>
+        </> : <>
+          <p>「{name}」将从对话列表移除。历史消息和附件会保留，可从“已归档对话”恢复。</p>
+          {(text || files.length > 0) && <p role="alert">还有未发送的内容，归档后输入框会清空。</p>}
+          <div className="action-row spread">
+            <button type="button" className="btn" disabled={!!busy} onClick={() => setAction(undefined)}>取消</button>
+            <button className="btn btn--primary" disabled={!!busy}>确认归档</button>
+          </div>
+        </>}
+        {actionError && <p role="alert">{actionError}</p>}
+      </form>
+    </Dialog>}
+    {approvals.filter(a => id && a.lane_id === id && a.status === "pending").map(a =>
+      <a className="warning" href={"#ops/" + a.approval_id} key={a.approval_id}>查看待确认操作 <strong>{a.summary}</strong></a>)}
+    <div className="msg-stream" ref={log} tabIndex={0} role="region" aria-label="对话记录" onScroll={e => {
+      const el = e.currentTarget;
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    }}>
+      <div className="msg-list">
+        {!entries ? !readError && <p role="status">正在读取对话…</p> :
+          !readError && !entries.length && !partial && <p className="quiet">{project?.goal || "想讨论什么？"}</p>}
+        {entries?.map(m => <article className={"msg-entry msg-entry--" + m.role} key={"message_id" in m ? m.message_id : "pending"}>
+          <div className="action-row"><strong>{m.role === "user" ? "我" : m.role === "assistant" ? "Atlas" : "提示"}</strong>
+            {"message_id" in m ? <time dateTime={m.created_at}>{stamp(m.created_at)}</time> : <span className="quiet">发送中…</span>}
+            <CopyMessage text={m.content_md}/></div>
+          <RichContent markdown={m.content_md}/>
+          {m.media_ids.map(aid => {
+            const a = assets.find(f => f.asset_id === aid) ?? uploaded.find(f => f.asset_id === aid);
+            if (!a) return <span className="quiet" key={aid}>附件暂不可用</span>;
+            return a.media_kind === "image" ? <button key={aid} className="btn" onClick={() => onOpenLightbox(a)}>{a.filename}</button>
+              : a.media_kind === "video" ? <video key={aid} className="media-video" controls playsInline poster={api.mediaPosterUrl(aid)} src={api.mediaStreamUrl(aid)}/>
+              : <a key={aid} href={"#media/" + aid}>{a.filename}</a>;
+          })}
+          {m.role === "assistant" && <div className="action-row"><Collect api={api} projects={projects} projectId={projectId}
+            kind="message" id={m.message_id} text={m.content_md} onSaved={() => void refresh()}/></div>}
+        </article>)}
+        {partial && <article className="msg-entry msg-entry--assistant"><strong>Atlas</strong><RichContent markdown={partial}/></article>}
+      </div>
+    </div>
+    {readError && <p role="alert">对话读取失败。<button type="button" className="btn" onClick={() => void refresh()}>重试</button></p>}
+    {error && <p role="alert">{error}</p>}
+    <form className="composer" onSubmit={e => { e.preventDefault(); void send(); }}>
+      {!!files.length && <div className="action-row composer-files">{files.map(f =>
+        <button key={f.asset_id} type="button" className="btn" disabled={!!busy} aria-label={"移除 " + f.filename}
+          onClick={() => setFiles(prev => prev.filter(a => a !== f))}>{f.filename}<X size={15}/></button>)}</div>}
+      <AutoTextarea rows={1} aria-label="消息" value={text} readOnly={!!busy} placeholder="写下你的问题…"
+        onChange={e => setText(e.target.value)} onKeyDown={e => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault(); void send();
+          }
+        }}/>
+      <div className="action-row">
+        <input type="file" multiple hidden ref={input} onChange={e => {
+          if (e.target.files?.length) void add(Array.from(e.target.files)); e.target.value = "";
+        }}/>
+        <button type="button" className="btn subtle" disabled={!!busy}
+          onClick={() => isTauriRuntime() ? void add() : input.current?.click()}><Paperclip size={16}/>添加附件</button>
+        <span className="quiet" role="status">{busy || <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} + Enter</kbd>}</span>
+        <button className="btn btn--primary" disabled={!!busy || !messages || (!text.trim() && !files.length)}>发送<ArrowUp size={17}/></button>
+      </div>
+    </form>
+  </section>;
 }

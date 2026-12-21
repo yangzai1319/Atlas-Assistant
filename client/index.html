@@ -3,15 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Atlas Research Assistant</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
+    <title>Atlas 研究助手</title>
+    <script>
+      try { if (localStorage.getItem("atlas.theme") === "dark") document.documentElement.dataset.theme = "dark" } catch {}
+    </script>
   </head>
   <body>
+    <noscript>请启用 JavaScript 打开 Atlas。</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

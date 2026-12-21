@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { sourceLabel, stamp } from "../lib/display";
+import { Dialog } from "../components/Dialog";
 import type { AtlasApi } from "../lib/api";
 import type { Action, Decision, Evidence, Milestone, Project, Source, SourceType } from "../lib/projects";
 import { actionStates, confidenceNames, decisionStates, milestoneStates, projectStates, sourceNames } from "../lib/projects";
 
-const names = { project: "项目", milestones: "里程碑", decisions: "决策", actions: "行动", evidence: "证据" };
+const names = { project: "课题", milestones: "节点", decisions: "决定", actions: "行动", evidence: "资料与证据" };
 
 export type Edit =
   | { section: "project"; record?: Project }
@@ -53,25 +54,35 @@ function SourcePicker({ api, kind }: { api: AtlasApi; kind: Exclude<SourceType, 
     return () => { active = false; window.clearTimeout(timer); };
   }, [api, kind, query, retry]);
 
-  const source = items?.find((item) => item.id === selected);
   return <>
     <label className="field-group">
-      <span className="field-label">搜索{sourceNames[kind]}，最多显示 50 条</span>
+      <span className="field-label">搜索{sourceNames[kind]}</span>
       <input className="input" type="search" maxLength={160} value={query}
-        placeholder="标题、内容或记录编号" onChange={(e) => setQuery(e.target.value)} />
+        placeholder="标题或内容" onChange={(e) => setQuery(e.target.value)} />
     </label>
-    {error && <div role="alert">来源加载失败。<button className="btn" type="button" onClick={() => setRetry(retry + 1)}>重试</button></div>}
-    <label className="field-group">
-      <span className="field-label">关联记录</span>
-      <select className="select" name="source_ref" value={selected} required onChange={(e) => setSelected(e.target.value)}>
-        <option value="">{error ? "请重试" : !items ? "正在加载…" : items.length ? "请选择记录" : "没有匹配项，请更换关键词或来源"}</option>
-        {items?.map((item) => <option key={item.id} value={item.id}>
-          {item.label}　{item.excerpt.slice(0, 36)}　{new Date(item.source_time).toLocaleString()}
-        </option>)}
-      </select>
-    </label>
-    {source && <p className="project-note">{source.excerpt || source.label}</p>}
+    {error ? <div role="alert">未能读取来源。<button className="btn" type="button" onClick={() => setRetry(retry + 1)}>重试</button></div> :
+      !items ? <p role="status">正在读取…</p> : !items.length ? <p>没有匹配的记录。</p> :
+      <fieldset className="choices"><legend>选择记录</legend>
+        {items.map(item => <label key={item.id}>
+          <input name="source_ref" type="radio" value={item.id} required checked={item.id === selected} onChange={() => setSelected(item.id)}/>
+          <span>{sourceLabel(item.label)}<small>{item.excerpt}</small><small>{stamp(item.source_time)}</small></span>
+        </label>)}
+      </fieldset>}
   </>;
+}
+
+function EvidencePicker({ items, value }: { items: Evidence[]; value?: string | null }) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(value ?? "");
+  return <fieldset className="choices">
+    <legend>引用证据</legend>
+    {items.length > 4 && <input aria-label="筛选证据" className="input" placeholder="搜索摘要或出处" value={query}
+      onChange={e => setQuery(e.target.value)}/>}
+    <label><input type="radio" name="evidence_id" value="" checked={!selected} onChange={() => setSelected("")}/>暂不引用</label>
+    {items.filter(e => e.id === selected || (e.summary + e.source_label).includes(query.trim())).map(item =>
+      <label key={item.id}><input type="radio" name="evidence_id" value={item.id} checked={item.id === selected}
+        onChange={() => setSelected(item.id)}/><span>{item.summary}<small>{sourceLabel(item.source_label)}</small></span></label>)}
+  </fieldset>;
 }
 
 function EvidenceFields({ api }: { api: AtlasApi }) {
@@ -86,23 +97,16 @@ function EvidenceFields({ api }: { api: AtlasApi }) {
   </>;
 }
 
-export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved }: {
+export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved, owners, defaultOwner }: {
+  owners: string[]; defaultOwner?: string;
   api: AtlasApi; edit: Edit; projectId?: string; evidence: Evidence[];
   onClose: () => void; onSaved: (projectId: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState(edit.record?.status);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const section = edit.section;
   const title = (edit.record ? "编辑" : "新增") + names[section];
-
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    el.querySelector<HTMLElement>("input, select, textarea")?.focus();
-    return () => el.close();
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,6 +116,7 @@ export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved
       const text = String(value).trim();
       body[key] = (key === "evidence_id" || key === "due_date") && !text ? null : text;
     }
+    if (section === "evidence" && !body.source_ref) { setError("请选择一条来源记录。"); return; }
     setSaving(true);
     setError("");
     try {
@@ -130,31 +135,29 @@ export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved
     }
   }
 
-  return <dialog className="project-editor" ref={dialog} aria-labelledby="editor-title"
-    onCancel={(e) => { e.preventDefault(); if (!saving) onClose(); }}>
+  return <Dialog title={title} close={onClose} busy={saving}>
     <form onSubmit={submit}>
-      <div className="pane-head">
-        <h2 id="editor-title">{title}</h2>
-        <button type="button" className="btn" aria-label="关闭表单" disabled={saving} onClick={onClose}><X size={16} /></button>
-      </div>
       <fieldset className="project-fields" disabled={saving}>
         {edit.section === "project" && <>
-          <Field name="name" label="项目名称" value={edit.record?.name} />
+          <Field name="name" label="课题名称" value={edit.record?.name} />
           <Field name="goal" label="目标" multiline value={edit.record?.goal} />
-          <Field name="owner" label="负责人" value={edit.record?.owner ?? "我"} />
-          <Choice name="status" label="项目状态" options={projectStates} value={state} />
+          <label className="field-group">负责人
+            <input className="input" name="owner" list="project-owners" defaultValue={edit.record?.owner ?? defaultOwner ?? "我"} maxLength={160} required/>
+            <datalist id="project-owners">{[...new Set(["我", ...owners])].map(name=><option key={name} value={name}/>)}</datalist>
+          </label>
+          <Choice name="status" label="课题状态" options={projectStates} value={state} />
         </>}
         {edit.section === "evidence" && <EvidenceFields api={api} />}
         {edit.section === "milestones" && <>
-          <Field name="title" label="里程碑名称" value={edit.record?.title} />
+          <Field name="title" label="节点名称" value={edit.record?.title} />
           <label className="field-group"><span className="field-label">计划日期（可选）</span>
             <input className="input" name="due_date" type="date" defaultValue={edit.record?.due_date ?? ""} />
           </label>
-          <Choice name="status" label="里程碑状态" options={milestoneStates} value={state} />
+          <Choice name="status" label="节点状态" options={milestoneStates} value={state} />
         </>}
         {edit.section === "decisions" && <>
           <Field name="title" label="待决定事项" value={edit.record?.title} />
-          <Choice name="status" label="决策状态" options={decisionStates}
+          <Choice name="status" label="决定状态" options={decisionStates}
             value={state} onChange={(v) => setState(v as Decision["status"])} />
           <Field name="outcome" label="结论" multiline optional={state !== "decided"} value={edit.record?.outcome} />
           <Field name="rationale" label="理由" multiline optional={state !== "decided"} value={edit.record?.rationale} />
@@ -162,16 +165,15 @@ export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved
         {edit.section === "actions" && <>
           <Field name="title" label="行动内容" value={edit.record?.title} />
           <Choice name="status" label="行动状态" options={actionStates} value={state} onChange={(v) => setState(v as Action["status"])} />
-          <Field name="prerequisite" label={state === "blocked" ? "阻塞原因" : "前置条件"} multiline
+          <Field name="prerequisite" label={state === "blocked" ? "受阻原因" : "前提"} multiline
             optional={state !== "blocked"} value={edit.record?.prerequisite} />
-          <Field name="acceptance" label="验收条件" multiline value={edit.record?.acceptance} />
+          <Field name="acceptance" label="完成标准" multiline value={edit.record?.acceptance} />
           <Choice name="approval" label="执行要求" options={{ manual: "手动处理", required: "需另行审批" }} value={edit.record?.approval} />
-          <Field name="result" label="验收结果" multiline optional={state !== "done"} value={edit.record?.result} />
-          <p className="project-note">这里只记录进展。实际发送和运维操作仍需在原入口审批。</p>
+          <Field name="result" label="实际结果" multiline optional={state !== "done"} value={edit.record?.result} />
+          <p className="project-note">发送邮件或执行操作时会另行确认。</p>
         </>}
         {(edit.section === "actions" || edit.section === "decisions") &&
-          <Choice name="evidence_id" label="引用证据" value={edit.record?.evidence_id ?? ""}
-            options={{ "": "暂不引用", ...Object.fromEntries(evidence.map((e) => [e.id, e.summary])) }} />}
+          <EvidencePicker items={evidence} value={edit.record?.evidence_id}/>}
       </fieldset>
       {error && <p className="state-panel state-panel--error" role="alert">{error}</p>}
       <div className="project-submit">
@@ -179,5 +181,5 @@ export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved
         <button className="btn btn--primary" type="submit" disabled={saving}>{saving ? "正在保存…" : "保存"}</button>
       </div>
     </form>
-  </dialog>;
+  </Dialog>;
 }

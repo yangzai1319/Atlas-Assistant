@@ -8,21 +8,19 @@ from app.config import Settings
 
 DEFAULT_CORE_DOCS: dict[str, str] = {
     "PROFILE": (
-        "# Core Profile\n\n"
-        "- Role: Researcher (semiconductor / simulation & systems).\n"
-        "- Primary language: Simplified Chinese (technical terms & paper drafts in English when appropriate).\n"
-        "- Timezone: Asia/Shanghai (UTC+8).\n"
+        "# 个人档案\n\n"
+        "- 默认用简体中文交流，论文和专业术语可按需使用英文。\n"
+        "- 研究方向、工作习惯和时区由本人补充。\n"
     ),
     "PREFERENCES": (
-        "# Communication & Execution Preferences\n\n"
-        "- Keep research updates concise, evidence-backed, and explicit about verification boundaries.\n"
-        "- External replies must match the recipient's relationship and tone; never fabricate metrics or commitments.\n"
-        "- Always request approval before destructive server operations or external sending.\n"
+        "# 沟通偏好\n\n"
+        "- 汇报研究时先说结论，再给依据，标明还有哪些问题待验证。\n"
+        "- 邮件简短自然，按收件人选择称呼。只写有依据的事实和本人明确同意的承诺。\n"
+        "- 个人记录和改稿意见留在内部。发信或执行破坏性操作前，须经本人明确批准。\n"
     ),
     "ACTIVE_STATE": (
-        "# Active Research & Ops State\n\n"
-        "- Target server: 16c / 32GB Linux host (reserved for 24/7 assistant after active simulations finish).\n"
-        "- External channels: Sandbox HITL enabled; email adapter deferred until configured.\n"
+        "# 研究近况\n\n"
+        "可以在这里记录正在研究的问题、已有证据和下一步计划。\n"
     ),
 }
 
