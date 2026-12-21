@@ -90,6 +90,9 @@
   margin-bottom: 8px;
 }
 .report-target label { color: var(--color-ink-2); font-size: var(--text-sm); }
+.report-target .field-group { display:grid; grid-template-columns:88px minmax(0,1fr); align-items:center; gap:8px; }
+.report-target .field-group > .select { background-color:transparent; box-shadow:none; padding-left:4px; }
+.report-target .field-group > .select:hover { background-color:var(--color-hover-grey); }
 .report-target select, .entry-project select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .report-basis > small { width: 100%; }
 .report-basis .btn { font-size: var(--text-xs); }
@@ -118,6 +121,8 @@
 .line-label .assign-line { margin-inline-start: auto; color: var(--color-ink-2); }
 .source-toggle[aria-pressed="true"] { color: var(--color-accent); background: var(--color-paper); }
 .review-main .line-actions { margin-inline-start: -8px; gap: 4px; }
+.review-main .line-actions { opacity: .68; }
+.review-row:hover .line-actions,.review-row:focus-within .line-actions { opacity: 1; }
 .line-actions .line-confirm { color: var(--color-accent); font-weight: 500; }
 .edit-entry { gap: 8px; }
 .edit-entry .select { width: fit-content; }

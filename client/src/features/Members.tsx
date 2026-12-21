@@ -221,12 +221,14 @@ function MeetingRow({api,row,name,email,alerts,next,refresh}:{
         </> : <a href={memberLink(row.contact_id)}>先关联课题</a>}
         {saved && <span role="status"><a ref={savedLink} href={saved}>已记录，查看详情</a></span>}
       </div>
-      {mode && <form className="meeting-record stack" aria-label={name+(decision?"的组会决定":"的下周承诺")} key={mode} onSubmit={submit}>
-        <label className="field-group">课题<select className="select" name="project" required
-          defaultValue={row.projects.length===1 ? row.projects[0].project_id : ""} disabled={busy}>
+      {mode && <form className="meeting-record" aria-label={name+(decision?"的组会决定":"的下周承诺")} key={mode} onSubmit={submit}>
+        {row.projects.length===1 ? <>
+          <input type="hidden" name="project" value={row.projects[0].project_id}/>
+          <p className="meeting-record-context">{row.projects[0].name}</p>
+        </> : <label className="field-group meeting-record-project">课题<select className="select" name="project" required disabled={busy}>
           <option value="">选择课题</option>{row.projects.map(p=><option value={p.project_id} key={p.project_id}>{p.name}</option>)}
-        </select></label>
-        <label className="field-group">{decision?"组会决定":name+"答应交付什么"}
+        </select></label>}
+        <label className="field-group meeting-record-main">{decision?"组会决定":name+"答应交付什么"}
           <input autoFocus className="input" name="text" maxLength={decision?2000:160} disabled={busy} required/></label>
         {decision ? <label className="field-group">理由<input className="input" name="reason" maxLength={2000} disabled={busy} required/></label>
           : <label className="field-group">截止日期<input className="input" name="due" type="date" defaultValue={next} disabled={busy} required/></label>}

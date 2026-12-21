@@ -95,7 +95,7 @@ function Workspace({ api, connect }: {api: AtlasApi; connect: (next: ServerConfi
         } catch { setSettingsError("请检查服务地址、访问凭据和浏览器存储权限。"); }
       }}>
         <nav className="action-row"><a href="#memory/profile" onClick={() => setSettings(false)}>个人偏好</a>
-          <a href="#ops" onClick={() => setSettings(false)}>设备<span className="wide-label">与操作</span></a>
+          <a href="#ops" onClick={() => setSettings(false)}>设备与操作</a>
           <a href="#autonomy/settings" onClick={() => setSettings(false)}>自动整理与提醒</a>
           <a href="#inbox" onClick={() => setSettings(false)}>收件状态</a></nav>
         <label className="field-group">服务地址<input name="url" type="url" required className="input" defaultValue={api.config.serverUrl}/></label>

@@ -301,7 +301,7 @@ function ReviewSheet({api, data, openChat, lineId, report:r, update}: Props & {r
               <h3><span>{index+1}.</span> {kinds[e.kind]}</h3>
               <button className="btn subtle source-toggle" aria-pressed={showSource} aria-controls={showSource ? "source-"+e.id : undefined}
                 onClick={()=>{setActive(e.id);setCollapsed(narrow && showSource ? e.id : "");}}>
-                <FileText size={14}/>第 {e.page} 页原文</button>
+                <FileText size={14}/><span>p.{e.page}</span></button>
               {e.decision==="pending" && !open && projectEditing!==e.id &&
                 <button className="btn subtle assign-line" disabled={saving} onClick={()=>setProjectEditing(e.id)}>
                   {assigned ? (e.assigned_project_id ? "归入 "+assigned.name+

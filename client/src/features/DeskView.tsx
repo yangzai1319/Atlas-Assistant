@@ -109,13 +109,7 @@ export function DeskView({ api, data, openChat }: {
 
   return <div className="desk">
     <header className="desk-heading">
-      <div className="date-leaf" aria-hidden="true">
-        <svg viewBox="0 0 54 56" fill="none" stroke="currentColor" strokeLinecap="round">
-          <rect x="3" y="7" width="48" height="46" rx="4"/>
-          <path d="M3 19h48" stroke="var(--color-link-blue)"/>
-          <path d="M15 3v8M39 3v8" strokeWidth="3"/>
-        </svg><b>{now.getDate()}</b>
-      </div>
+      <CalendarDays className="desk-heading-icon" size={20} aria-hidden="true" />
       <div><h1>今日案头</h1>
         <time dateTime={today}>{now.toLocaleDateString("zh-CN",{year:"numeric", month:"long", day:"numeric"})}
           <span>{now.toLocaleDateString("zh-CN",{weekday:"long"})}</span></time>
@@ -131,9 +125,9 @@ export function DeskView({ api, data, openChat }: {
           <div className="action-row">
             <button className="btn subtle" type="button" disabled={saving || !text.trim()} onClick={() => void saveNote()}>
               存为笔记</button>
-            {text.trim() && <button type="button" className="btn subtle" disabled={saving} onClick={()=>void suggest()}>找关联</button>}
+            <button type="button" className="btn subtle" disabled={saving || !text.trim()} onClick={()=>void suggest()}>找关联</button>
             <span role="status" className="quiet">{notice}</span>
-            <button className={text.trim()?"btn btn--primary":"btn subtle"} disabled={saving || !text.trim()}>带入对话<ArrowUpRight size={16}/></button>
+            <button className="btn subtle" disabled={saving || !text.trim()}>带入对话<ArrowUpRight size={16}/></button>
           </div>
         </form>
         {suggestion && <section className="note-suggestion">

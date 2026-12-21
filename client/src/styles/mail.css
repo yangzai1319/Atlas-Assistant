@@ -132,11 +132,15 @@
 .mail-body[data-final="true"] .textarea {
   padding: 8px 0;
   border-color: transparent;
+  background: transparent;
+  box-shadow: none;
   max-height: none;
 }
-.mail-body[data-final="true"] .textarea:focus-visible { border-bottom-color: var(--color-focus); }
+.mail-body[data-final="true"] .textarea:focus-visible { box-shadow: none; }
 .mail-shortcuts { gap: 4px; }
-.mail-shortcuts .btn { font-size: var(--text-sm); color: var(--color-ink-2); }
+.mail-shortcuts { opacity: .58; }
+.mail:has(.mail-request:focus-within) .mail-shortcuts { opacity: 1; }
+.mail-shortcuts .btn { font-size: var(--text-sm); color: var(--color-ink-2); padding-inline: 4px; }
 .mail-request > .input { min-width: 0; }
 .mail-decisions {
   margin-block: 4px 12px;
@@ -150,8 +154,8 @@
 .mail details summary { width: fit-content; font-weight: 500; color: var(--color-ink-2); padding: 4px 0; }
 .mail details .entry { padding-block: 12px; }
 .mail .changes :is(ins, del) { display: block; white-space: pre-wrap; padding: 4px 8px; }
-.mail .changes ins { color: var(--color-ink); background: var(--color-paper); text-decoration: none; }
-.mail .changes del { color: var(--color-muted); }
+.mail .changes ins { color: var(--color-ok); background: var(--color-ok-soft); text-decoration: none; }
+.mail .changes del { color: var(--color-bad); background: var(--color-bad-soft); text-decoration: line-through; }
 .mail-form { overflow-wrap: anywhere; }
 .mail-form input[type="file"] { width: 100%; font-size: var(--text-sm); }
 .mail-form input::file-selector-button {

@@ -83,7 +83,7 @@ function JumpTo({api,close}:{api:AtlasApi;close:()=>void}) {
         <Icon size={16}/><span>{name}</span>{detail && <small>{detail}</small>}
       </a>)}
     </div>
-    <div className="jump-foot" role="status">{hint || (hits.length?"↑ ↓ 选择　Enter 打开　Esc 关闭":"没有匹配的页面、课题或成员。")}</div>
+    <div className="jump-foot" role="status">{hint || (hits.length ? <><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开 <kbd>Esc</kbd> 关闭</> : "没有匹配的页面、课题或成员。")}</div>
   </Dialog>;
 }
 

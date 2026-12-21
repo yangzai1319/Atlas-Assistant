@@ -53,6 +53,7 @@
 .jump-list { max-height:48dvh; overflow:auto; padding:8px; }
 .jump-list small { margin-left:auto; max-width:45%; }
 .jump-foot { color:var(--color-muted); font-size:12px; padding:10px 16px; border-top:1px solid var(--color-rule); }
+.jump-foot kbd { margin-inline:2px; }
 @media(min-width:1025px) {
   .atlas-shell:has(.desktop-rail) { padding-left:var(--rail-width); }
   .atlas-shell:has(.desktop-rail) .quick-search { display:none; }

@@ -333,7 +333,7 @@ function Reply({ api, draft, facts, reports, projects, onRefreshAll, edit, saveE
           onClick={() => change(body, feedback)}>保留我的正文继续编辑</button>}
       </div>
     </div>}
-    <label className="field-group mail-body" data-final={!editable && !stale}><span className="field-label">收件人　{recipients || "待确认"}</span>
+    <label className="field-group mail-body" data-final={!editable && !stale}><span className="field-label">收件人 {recipients || "待确认"}</span>
       <AutoTextarea aria-label={incoming ? "回复正文" : "邮件正文"} rows={4} className="textarea" value={body}
         onChange={e => change(e.target.value, feedback)} readOnly={!editable || stale || busy}/></label>
     {editable && !stale && dirty && <div className="action-row spread">

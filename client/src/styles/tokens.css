@@ -48,6 +48,11 @@
   --color-bad: #bc3936;
   --color-bad-soft: #fceeed;
   --color-paper-3: var(--color-hover-grey);
+  --color-input: #fbfbfa;
+  --color-callout: #f7f6f3;
+  --color-action: #37352f;
+  --color-action-hover: #292824;
+  --color-action-ink: #fff;
   --color-rule: var(--color-hairline);
   --color-rule-2: var(--color-hairline);
   --color-cool: var(--color-accent);
@@ -75,6 +80,11 @@
   --color-ok-soft: #1e3732;
   --color-bad: #ff9893;
   --color-bad-soft: #422726;
+  --color-input: #242423;
+  --color-callout: #252524;
+  --color-action: #ebeae7;
+  --color-action-hover: #d6d4cf;
+  --color-action-ink: #20201f;
   --popover: 0 8px 24px rgb(0 0 0 / 25%);
   --overlay: rgb(0 0 0 / 45%);
 }

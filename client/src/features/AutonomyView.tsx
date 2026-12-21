@@ -152,7 +152,7 @@ function Reminder({ api, data, item: n, run, current }: { api:AtlasApi; data: Da
     <div className={candidate || evidence ? "action-row auto-confirm" : "action-row"}>
       {candidate && <button className="btn btn--primary" onClick={() => act("enable")}>确认启用每周待办</button>}
       {evidence && <button className="btn btn--primary" onClick={() => act("save")}>存为待核对证据</button>}
-      {!candidate && <button className={evidence ? "btn" : "btn btn--primary"} onClick={() => act("ack")}><Check size={15} />{n.kind==="comparison"?"已核对":"知道了"}</button>}
+      {!candidate && <button className="btn" onClick={() => act("ack")}><Check size={15} />{n.kind==="comparison"?"已核对":"知道了"}</button>}
       <button className="btn" onClick={() => act("snooze")}><Clock3 size={15} />1 小时后提醒</button>
       <button className="btn subtle" onClick={() => act("dismiss")}>忽略</button>
     </div>

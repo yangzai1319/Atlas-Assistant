@@ -49,7 +49,9 @@ function scheduleOffset(form: FormData) {
 
 function Check({ name, label, checked }: { name: string; label: string; checked: boolean }) {
   return <label className="auto-check">
-    <input type="checkbox" name={name} defaultChecked={checked} />{label}
+    <input type="checkbox" name={name} defaultChecked={checked} />
+    <span className="auto-switch" aria-hidden="true" />
+    <span>{label}</span>
   </label>;
 }
 

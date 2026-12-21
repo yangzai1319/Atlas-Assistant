@@ -274,6 +274,10 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
   }
 
   const empty=!!entries && !entries.length && !partial && !readError;
+  const starters = project ? [
+    { label: "整理当前课题", value: `请基于「${project.name}」整理目前已知的进展、卡点和下一步。` },
+    ...(project.goal ? [{ label: "检查课题目标", value: `请对照课题目标「${project.goal}」列出目前还缺的证据。` }] : []),
+  ] : [];
   return <section className={"pane thread"+(empty?" thread-empty":"")}>
     <div className="pane-head">
       <div>{project && <a href={"#projects/" + projectId}>{project.name}</a>}<h1>{name}</h1></div>
@@ -327,7 +331,7 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
               : a.media_kind === "video" ? <video key={aid} className="media-video" controls playsInline poster={api.mediaPosterUrl(aid)} src={api.mediaStreamUrl(aid)}/>
               : <a key={aid} href={"#media/" + aid}>{a.filename}</a>;
           })}
-          {m.role === "assistant" && <div className="action-row"><Collect api={api} projects={projects} projectId={projectId}
+          {m.role === "assistant" && <div className="action-row msg-actions"><Collect api={api} projects={projects} projectId={projectId}
             kind="message" id={m.message_id} text={m.content_md} onSaved={() => void refresh()}/></div>}
         </article>)}
         {partial && <article className="msg-entry msg-entry--assistant"><strong>Atlas</strong><RichContent markdown={partial}/></article>}
@@ -352,15 +356,14 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
         <button type="button" className="btn subtle" disabled={!!busy}
           onClick={() => isTauriRuntime() ? void add() : input.current?.click()}><Paperclip size={16}/>添加附件</button>
         <span className="quiet" role="status">{busy || <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} + Enter</kbd>}</span>
-        <button className="btn btn--primary" disabled={!!busy || !messages || (!text.trim() && !files.length)}>发送<ArrowUp size={17}/></button>
+        <button className="btn btn--primary composer-submit" aria-label="发送" title="发送" disabled={!!busy || !messages || (!text.trim() && !files.length)}><ArrowUp size={16}/></button>
       </div>
     </form>
-    {empty && !text && !files.length && <div className="chat-starters" aria-label="起笔">
-      {["梳理一篇论文","比较实验方案","准备组会提纲"].map((label,i)=>
-        <button key={label} className="btn subtle" type="button" onClick={e=>{
-          setText(["请梳理这篇论文的主要发现、证据和适用条件。","请比较下面两种实验方案，列出各自的限制和需要控制的变量。","请根据下面的材料整理组会提纲，标出待决定的问题和需要跟进的承诺。"][i]);
-          e.currentTarget.closest("section")?.querySelector("textarea")?.focus();
-        }}>{label}</button>)}
+    {!!starters.length && empty && !text && !files.length && <div className="chat-starters" aria-label="当前课题起笔">
+      {starters.map(({label,value}) => <button key={label} className="btn subtle" type="button" onClick={e=>{
+        setText(value);
+        e.currentTarget.closest("section")?.querySelector("textarea")?.focus();
+      }}>{label}</button>)}
     </div>}
   </section>;
 }
