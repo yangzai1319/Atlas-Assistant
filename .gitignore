@@ -10,6 +10,7 @@ __pycache__/
 node_modules/
 client/dist/
 client/.vite/
+deploy/demo/*.tar.gz
 *.local
 
 # Rust / Tauri

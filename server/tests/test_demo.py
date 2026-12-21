@@ -33,7 +33,7 @@ def context(tmp_path, monkeypatch):
     app = create_app(database=database, transport=httpx.MockTransport(runner))
     with TestClient(app) as client:
         def login(name: str, invite: str):
-            payload = {"name": name, "key": MASTER}
+            payload = {"name": name, "key": MASTER if invite == BOOTSTRAP else "student-test-pass"}
             if invite:
                 payload["invite"] = invite
             response = client.post("/demo/login", json=payload)
@@ -46,8 +46,17 @@ def context(tmp_path, monkeypatch):
 
 def test_preassigned_teacher_and_invitations_are_single_use(context):
     client, login, _ = context
-    assert client.post("/demo/login", json={"name":"First", "key":MASTER}).status_code == 401
-    teacher, th = login("Teacher", BOOTSTRAP)
+    direct = client.post("/demo/login", json={"name":"Teacher", "key":MASTER})
+    assert direct.status_code == 200
+    teacher = direct.json()["token"]
+    th = {"Authorization": "Bearer " + teacher}
+    assert client.get("/demo/state", headers=th).json()["me"]["role"] == "teacher"
+    assert client.get("/demo/state").status_code == 401
+    second = client.post("/demo/login", json={"name":"Teacher", "key":MASTER})
+    assert second.status_code == 200 and second.json()["token"] != teacher
+    assert client.get("/demo/state", headers={"Authorization": "Bearer " + second.json()["token"]}).is_success
+    assert second.json()["id"] == direct.json()["id"]
+    assert client.get("/demo/state", headers=th).json()["session_count"] == 2
     assert client.post("/demo/login", json={"name":"Other", "key":MASTER,
                                              "invite":BOOTSTRAP}).status_code == 401
     assert client.get("/demo/state", headers=th).json()["me"]["role"] == "teacher"
@@ -59,6 +68,77 @@ def test_preassigned_teacher_and_invitations_are_single_use(context):
     assert client.post("/demo/login", json={"name": "Fake", "key": "wrong"}).status_code == 401
     assert client.get("/demo/state", headers=sh).json()["me"]["role"] == "student"
     assert teacher != student
+
+
+def test_cookie_sessions_preserve_teacher_and_do_not_confuse_identities(context):
+    client, login, database = context
+    _, old = login("Original", BOOTSTRAP)
+    prior = client.get("/demo/state", headers=old).json()["me"]
+    web = {"X-Atlas-Web":"1"}
+    direct = client.post("/demo/login", json={"key":MASTER}, headers=web)
+    assert direct.status_code == 200
+    assert "token" not in direct.json() and "device" not in direct.json()
+    assert "HttpOnly" in direct.headers["set-cookie"] and "SameSite=strict" in direct.headers["set-cookie"]
+    assert client.get("/demo/state", headers=web).json()["me"] == prior
+    assert client.get("/demo/state").status_code == 401
+    assert client.get("/demo/state", headers={**web,"Authorization":"Bearer invalid"}).status_code == 401
+    assert client.get("/demo/state", headers={**web,"X-Atlas-Member":"other"}).status_code == 401
+    assert client.post("/demo/logout-others", headers=web, json={}).json()["count"] == 1
+    assert client.get("/demo/state", headers=old).status_code == 401
+    assert client.get("/demo/session", headers=web).json()["id"] == prior["id"]
+    assert client.post("/demo/logout", headers=web, json={}).is_success
+    assert client.get("/demo/session", headers=web).status_code == 401
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT count(*) FROM members").fetchone()[0] == 1
+
+
+def test_student_password_is_independent_of_teacher_key(context):
+    client, login, _ = context
+    _, th = login("Teacher", BOOTSTRAP)
+    invite = client.post("/demo/invites", headers=th, json={"project_ids":["research"]}).json()["invite"]
+    path = "/demo/login"
+    new = {"name":"Student", "invite":invite}
+    for invalid in (MASTER, "short"):
+        assert client.post(path, json={**new, "key":invalid}).status_code == 422
+    password = "student-local-test"
+    student = client.post(path, json={**new,"key":password}).json()
+    assert student["role"] == "student"
+    assert client.post(path, json={"key":password}).status_code == 401
+    for invalid in (MASTER, "other-password"):
+        assert client.post(path, json={"device":student["device"], "key":invalid}).status_code == 401
+    relogin = client.post(path, json={"device":student["device"], "key":password}).json()
+    assert relogin["id"] == student["id"]
+    assert client.post(path, json={**new,"key":password}).status_code == 401
+
+
+def test_preferences_are_private_versioned_and_used_in_one_request(context):
+    from app.demo_dispatch import _authorized_prompt
+    client, login, database = context
+    _, teacher = login("Teacher", BOOTSTRAP)
+    invite = client.post('/demo/invites', headers=teacher, json={'project_ids':['research']}).json()
+    _, student = login('Student',invite['invite'])
+    updated = {"style":"actions", "review":True, "version":0}
+    assert client.post('/demo/preferences', headers=teacher, json=updated).json()['version'] == 1
+    assert client.post('/demo/preferences', headers=teacher, json=updated).status_code == 409
+    assert client.post('/demo/preferences', headers=teacher, json=dict(updated,style="custom")).status_code == 422
+    assert client.get('/demo/state',headers=student).json()['preferences']['version'] == 0
+    with sqlite3.connect(database) as db:
+        for headers in [teacher,student]:
+            owner = client.get('/demo/state',headers=headers).json()['me']['id']
+            task = dict(id="p", owner_id=owner, project_id=None, prompt="拟定工作内容")
+            result = _authorized_prompt(db,task)
+            assert ('复核数字' in result) == (headers == teacher)
+            assert ('完成条件' in result) == (headers == teacher)
+        assert db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 0
+
+
+def test_old_shared_key_stays_device_bound_on_legacy_student_database(context):
+    client, login, database = context
+    _, old = login("Teacher", BOOTSTRAP)
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT INTO members VALUES ('prior','prior','student','legacy',0)")
+    assert client.post("/demo/login", json={"key":MASTER}).status_code == 409
+    assert client.get("/demo/state", headers=old).status_code == 200
 
 
 def test_logout_requires_reauthentication_and_device_is_not_a_session(context):
@@ -177,3 +257,59 @@ def test_malformed_input_does_not_echo_secrets_and_worker_uses_approved_share(co
         assert "facts require a source" in prompt and "second version" not in prompt
         assert db.execute("SELECT count(*) FROM activations").fetchone()[0] == 3
         assert db.execute("SELECT device_hash FROM members").fetchone()[0] != MASTER
+
+
+def test_invitation_list_uses_revocable_handles_without_secret(context):
+    client, login, _ = context
+    _, th = login('Teacher', BOOTSTRAP)
+    invite = client.post('/demo/invites', headers=th, json={'project_ids':['research']}).json()
+    state = client.get('/demo/state', headers=th)
+    assert invite['invite'] not in state.text
+    assert state.json()['invitations'][0]['id'] == invite['id']
+    assert client.delete('/demo/invites/'+str(invite['id']), headers=th).is_success
+    assert client.post('/demo/login', json={'name':'A','key':MASTER,'invite':invite['invite']}).status_code == 401
+    assert client.get('/demo/state', headers=th).json()['invitations'] == []
+
+
+def test_precheck_context_followup_and_source_withdrawal(context):
+    from app.demo_dispatch import _authorized_prompt
+    client, login, database = context
+    _, th = login('Teacher', BOOTSTRAP)
+    def join(name):
+        invite = client.post('/demo/invites', headers=th, json={'project_ids':['research']}).json()
+        return login(name, invite['invite'])[1]
+    sh, peer = join('Author'), join('Other')
+    report = client.post('/demo/reports',headers=sh,json={
+        'project_id':'research', 'title':'r1', 'request_id':str(uuid.uuid4()),
+        'progress':'private observation', 'blockers':'', 'plan':'check samples'}).json()['id']
+    precheck = dict(project_id='research',domain='weekly',request_id=str(uuid.uuid4()),
+                    report_id=report,prompt='请核对进展')
+    assert client.post('/demo/tasks',json=precheck,headers=peer).status_code == 404
+    t = client.post('/demo/tasks',json=precheck,headers=th).json()['id']
+    assert client.get('/demo/state',headers=sh).json()['tasks'] == []
+    shared = client.post('/demo/tasks/'+t+'/share',json={'text':'authorized note'},headers=th).json()['id']
+    first = client.post('/demo/tasks',json=precheck,headers=sh).json()['id']
+    def fetch(headers):
+        return client.get('/demo/state',headers=headers).json()['tasks']
+    import time
+    def complete(task_id):
+        for _ in range(100):
+            task = next(row for row in fetch(sh) if row['id']==task_id)
+            if task['status']=='done':
+                return task
+            time.sleep(.01)
+        pytest.fail('offline task did not finish')
+    assert complete(first)['sources'][0]['id']==shared
+    follow = dict(precheck,request_id=str(uuid.uuid4()),parent_id=first,prompt='还有什么待核项')
+    assert client.post('/demo/tasks',json=dict(follow,report_id=None),headers=peer).status_code==404
+    second = client.post('/demo/tasks',json=follow,headers=sh).json()['id']
+    assert complete(second)['parent_id']==first
+    with sqlite3.connect(database) as db:
+        db.row_factory=sqlite3.Row
+        row=dict(db.execute('SELECT * FROM tasks WHERE id=?',(second,)).fetchone(),owner_role='student')
+        prompt=_authorized_prompt(db,row)
+        assert 'private observation' in prompt and 'authorized note' in prompt and '请核对进展' in prompt
+    assert client.delete('/demo/shares/'+shared,headers=th).is_success
+    assert all(row['unavailable'] and '离线结果' not in row['result'] for row in fetch(sh))
+    assert client.post('/demo/tasks',json=dict(follow,request_id=str(uuid.uuid4())),headers=sh).status_code==404
+    assert fetch(peer)==[]

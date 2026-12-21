@@ -4,8 +4,32 @@ import { isTauriRuntime } from "./api";
 
 export type Person = { id: string; name: string; role: "teacher" | "student" | "pending" | "revoked" };
 export type Member = Person & { project_ids: string[] };
+export type Note = {
+  id: string;
+  title: string;
+  body: string;
+  project_id: string | null;
+  source_id: string | null;
+  updated_at: string;
+  version: number;
+};
+export type Plan = {
+  id: string;
+  project_id: string | null;
+  title: string;
+  due: string;
+  done: boolean;
+  source_id: string | null;
+  created_at: string;
+};
 export type Task = {
   id: string;
+  report_id: string | null;
+  meeting_reports: string[];
+  parent_id: string | null;
+  sources: { id: string; text: string }[];
+  rule_version: number | null;
+  unavailable: boolean;
   request_id: string;
   project_id: string | null;
   owner_id: string;
@@ -16,14 +40,36 @@ export type Task = {
   progress: string[];
   reply: string;
   created_at: string;
-  status: "queued" | "running" | "done" | "failed" | "review" | "answered";
+  status: "queued" | "running" | "done" | "failed" | "review" | "answered" | "cancelled";
+};
+export type Report = {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  owner_name: string;
+  title: string;
+  progress: string;
+  blockers: string;
+  plan: string;
+  previous_id: string | null;
+  version: number;
+  status: "submitted" | "revise" | "accepted" | "superseded";
+  feedback: string;
+  created_at: string;
 };
 export type DemoState = {
   me: Person;
+  preferences: { style: "adaptive" | "brief" | "explain" | "actions"; review: boolean; version: number };
+  session_count: number;
   mode: "mock" | "codex";
   projects: { id: string; name: string }[];
   members: Member[];
+  invitations: { id: number; project_ids: string[]; expires: number }[];
   tasks: Task[];
+  reports: Report[];
+  plans: Plan[];
+  archived_plans: Plan[];
+  notes: Note[];
   shares: { id: string; project_id: string; text: string }[];
   rules: {
     id: string;
@@ -34,7 +80,7 @@ export type DemoState = {
     source_id: string;
   }[];
 };
-export type Session = { server: string; token: string };
+export type Session = { server: string; token: string; memberId?: string };
 export type Mutate = (path: string, body: object | null) => Promise<unknown>;
 export const desktop = isTauriRuntime();
 
@@ -105,6 +151,8 @@ export async function request<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const headers = new Headers();
+  if (!desktop) headers.set("X-Atlas-Web", "1");
+  if (session.memberId) headers.set("X-Atlas-Member", session.memberId);
   if (session.token) headers.set("Authorization", "Bearer " + session.token);
   if (body) headers.set("Content-Type", "application/json");
   const controller = new AbortController();
@@ -119,7 +167,7 @@ export async function request<T>(
       signal: controller.signal,
       mode: desktop ? "cors" : "same-origin",
       cache: "no-store",
-      credentials: "omit",
+      credentials: desktop ? "omit" : "same-origin",
       redirect: "error",
     });
     const data = await response.json().catch(() => null);
@@ -189,11 +237,15 @@ export function useDemo(session: Session, lock: (reason: string) => void) {
     async function listen() {
       try {
         const response = await fetch(serverAddress(session.server) + "/demo/events", {
-          headers: { Authorization: "Bearer " + session.token, Accept: "text/event-stream" },
+          headers: {
+            Accept: "text/event-stream",
+            ...(session.token ? { Authorization: "Bearer " + session.token } : { "X-Atlas-Web": "1" }),
+            ...(session.memberId ? { "X-Atlas-Member": session.memberId } : {}),
+          },
           signal,
           mode: desktop ? "cors" : "same-origin",
           cache: "no-store",
-          credentials: "omit",
+          credentials: desktop ? "omit" : "same-origin",
           redirect: "error",
         });
         if (!response.ok || !response.body) return;

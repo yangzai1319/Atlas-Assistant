@@ -1,0 +1,128 @@
+.demo-app .project-editor:has(.demo-meeting) {
+  width: min(94%, 760px);
+}
+
+.demo-app .project-fields.demo-meeting {
+  padding-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.meeting-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(130px, 1fr);
+  gap: 12px;
+}
+
+.meeting-filters label {
+  min-width: 0;
+}
+
+.meeting-summary,
+.meeting-footer {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.meeting-summary > p:not(.quiet) {
+  color: var(--demo-warn);
+}
+
+.meeting-row {
+  padding: 16px 0;
+  border-top: 1px solid var(--demo-line);
+}
+
+.meeting-person {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.meeting-person input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+}
+
+.meeting-person small {
+  margin-left: auto;
+}
+
+.meeting-row dl {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0 28px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.meeting-row dl > div {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+}
+
+.meeting-row dt {
+  color: var(--color-muted);
+}
+
+.meeting-row dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.meeting-row .btn.subtle {
+  color: var(--color-accent);
+  margin: 6px 0 0 20px;
+}
+
+.meeting-footer {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0 16px;
+  border-top: 1px solid var(--demo-line);
+  background: var(--color-paper-2);
+}
+
+.meeting-footer .action-row {
+  justify-content: flex-end;
+}
+
+.meeting-footer [role="status"] {
+  color: var(--color-ok);
+}
+
+@media (max-width: 560px) {
+  .demo-app .project-fields.demo-meeting {
+    padding-inline: 14px;
+  }
+
+  .meeting-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-person small {
+    width: 100%;
+    margin-left: 28px;
+  }
+
+  .meeting-row dl {
+    margin-left: 0;
+  }
+
+  .meeting-footer .btn:not(.subtle) {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+  }
+}
+
+@media (max-height: 520px) {
+  .meeting-footer {
+    position: static;
+  }
+}

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { KeyRound, LockKeyhole, Moon, RefreshCw, Sun, TicketCheck } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { GraduationCap, Users, MonitorSmartphone, KeyRound, LockKeyhole, Moon, RefreshCw, Sun, TicketCheck } from "lucide-react";
 import {
   desktop,
   devicesAt,
@@ -11,6 +11,7 @@ import {
   useDemo,
   type Session,
 } from "../lib/demo";
+import { Dialog } from "../components/Dialog";
 import "../styles/demo.css";
 
 const Workspace = lazy(() => import("./DemoWorkspace"));
@@ -72,6 +73,10 @@ function Login({
   enter: (session: Session) => void;
 }) {
   const [address, setAddress] = useState(previousServer);
+  const [student, setStudent] = useState(!!invitation || (!desktop && localStorageSafe() === "student"));
+  function localStorageSafe() {
+    try { return localStorage.getItem("atlas.demo.role"); } catch { return null; }
+  }
   const [code, setCode] = useState(invitation);
   const [name, setName] = useState("");
   const [choice, setChoice] = useState<string | null>(invitation ? "" : null);
@@ -85,7 +90,13 @@ function Login({
     /* Report on submit. */
   }
   const devices = devicesAt(server);
-  const saved = choice === null ? devices[0] : devices.find((d) => d.name === choice);
+  const saved = student ? (choice === null ? devices[0] : devices.find((d) => d.name === choice)) : undefined;
+  function switchRole(next: boolean) {
+    if (next === student) return;
+    setStudent(next);
+    setError("");
+    if (access.current) access.current.value = "";
+  }
 
   function paste(value: string) {
     setError("");
@@ -123,22 +134,21 @@ function Login({
     try {
       const url = serverAddress(address);
       const identity = saved?.name || name.trim();
-      if (!saved && !code.trim()) throw new Error("首次绑定需要一次性邀请。");
-      if (!key || !identity) throw new Error("请填写姓名和访问密钥。");
-      if (!saved && devices.some((d) => d.name === identity))
-        throw new Error("本机已有同名身份。请从列表中选择，或换用不同的姓名。");
-      // Verify local storage before consuming a single-use invitation.
-      localStorage.setItem("atlas.demo.server", url);
-      const result = await request<{ token: string; device: string }>({ server: url, token: "" }, "login", {
-        key,
-        name: identity,
-        ...(saved ? { device: saved.device } : { invite: code.trim() }),
-      });
-      const { token, device } = result;
-      if (typeof token !== "string" || !token || typeof device !== "string" || !device || token === device)
-        throw new Error("登录响应缺少独立的设备凭据，请核对服务端版本。");
-      rememberDevice(url, { name: identity, device });
-      enter({ server: url, token });
+      if (!key) throw new Error("请填写登录凭据。");
+      if (student && !saved && (!code.trim() || !identity)) throw new Error("请填写邀请和姓名。");
+      if (student && !saved && devices.some(d => d.name === identity))
+        throw new Error("本机已有同名身份，请选择已有身份或换用其他姓名。");
+      if (student || desktop) localStorage.setItem("atlas.demo.server", url);
+      const payload = student
+        ? { key, name: identity, ...(saved ? { device: saved.device } : { invite: code.trim() }) }
+        : { key };
+      const result = await request<{ id: string; name: string; role: string; token?: string; device?: string }>(
+        { server: url, token: "" }, "login", payload,
+      );
+      if (!result.id || (desktop && !result.token)) throw new Error("请刷新页面并检查服务端版本。");
+      if (result.role === "student" && result.device) rememberDevice(url, { name: result.name, device: result.device });
+      try { localStorage.setItem("atlas.demo.role", result.role); } catch { /* Optional preference. */ }
+      enter({ server: url, token: result.token || "", memberId: result.id });
     } catch (e) {
       setError(e instanceof DOMException ? "请允许本地存储以保留设备身份。" : message(e));
       setBusy(false);
@@ -150,8 +160,69 @@ function Login({
         <Brand />
         <Theme />
       </header>
+      <aside className="demo-front">
+        <div className="demo-cover">
+          <svg
+            viewBox="0 0 450 320"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <ellipse cx="222" cy="269" rx="155" ry="17" fill="var(--demo-line)" stroke="none" />
+            <path d="M77 216 206 171 357 222 227 276Z" fill="var(--color-paper-2)" />
+            <path d="M77 216v14l150 53 130-53v-8M227 276v7" fill="var(--demo-tint)" />
+            <path d="m88 205 112-42 146 49-119 48Z" fill="var(--color-action)" />
+            <path d="M88 205v9l139 51 119-46v-7m-119 48v5" fill="var(--color-paper-2)" />
+            <path
+              d="M89 202q50-16 126 12 52-36 132-5L246 168q-51-20-90-5-38-17-82-3Z"
+              fill="var(--color-paper-2)"
+            />
+            <path
+              d="M79 153q43-14 94 7 37-32 88-21l88 64q-77-26-125 16-59-37-140-24Z"
+              fill="var(--color-paper-2)"
+            />
+            <path
+              d="m173 160 51 59M91 163q37-7 71 5m-70 6q37-7 75 5m-69 6q30-4 62 4m63 16q46-33 95-17m-103 10q46-33 93-17"
+              strokeWidth="1.3"
+            />
+            <path
+              d="m257 203 23-8 12 39-14-5-9 12Z"
+              fill="var(--color-action)"
+              stroke="var(--color-action)"
+            />
+            <g transform="rotate(-15 207 117)">
+              <ellipse cx="207" cy="117" rx="136" ry="36" strokeDasharray="3 6" strokeWidth="1.5" />
+              <circle cx="208" cy="110" r="58" fill="var(--demo-tint)" />
+              <ellipse cx="208" cy="110" rx="27" ry="58" />
+              <ellipse cx="208" cy="110" rx="58" ry="23" />
+              <path d="M150 110h116m-58-58v116m-44-94q45 26 88 0m-88 72q45-26 88 0" strokeWidth="1.5" />
+              <path d="M71 117c0 48 272 48 272 0" />
+              <circle cx="312" cy="141" r="6" fill="currentColor" />
+            </g>
+            <path
+              d="m318 23 4 16 16 4-16 4-4 16-4-16-16-4 16-4Z"
+              fill="var(--color-action)"
+              stroke="var(--color-action)"
+            />
+            <path d="M109 51v20m-10-10h20m231 80v18m-9-9h18M48 173v12m-6-6h12m77-160v10m-5-5h10" />
+          </svg>
+          <strong>Atlas 研究助手</strong>
+          <p>和课题组一起读文献、梳理进展、讨论下一步。</p>
+        </div>
+      </aside>
       <main className="stack">
-        <h1>{saved ? "解锁研究助手" : "加入研究空间"}</h1>
+        <h1>{student ? (saved ? "进入学生空间" : "加入课题组") : "进入教师空间"}</h1>
+        <div className="demo-role" role="group" aria-label="选择身份">
+          <button disabled={busy} aria-pressed={!student} onClick={() => switchRole(false)}>
+            <Users size={17} />教师
+          </button>
+          <button disabled={busy} aria-pressed={student} onClick={() => switchRole(true)}>
+            <GraduationCap size={18} />学生
+          </button>
+        </div>
         <form autoComplete="off" className="stack" onSubmit={login}>
           {notice && <p role="status">{notice}</p>}
           {desktop && (
@@ -174,7 +245,7 @@ function Login({
               />
             </label>
           )}
-          {devices.length > 0 && (
+          {student && devices.length > 0 && (
             <label className="field-group">
               本机身份
               <select
@@ -199,7 +270,7 @@ function Login({
               </select>
             </label>
           )}
-          {!saved && (
+          {student && !saved && (
             <>
               {invitation && code === invitation ? (
                 <div className="demo-note action-row">
@@ -220,9 +291,9 @@ function Login({
                     value={code}
                     disabled={busy}
                     onChange={(event) => paste(event.target.value)}
-                    placeholder="首次绑定请粘贴一次性邀请"
+                    placeholder="粘贴邀请链接或一次性邀请码"
                   />
-                  <small>教师首次使用部署时提供的链接，学生使用教师的邀请。</small>
+                  <small>请使用教师发给你的一次性邀请。</small>
                 </label>
               )}
               <label className="field-group">
@@ -240,7 +311,7 @@ function Login({
             </>
           )}
           <label className="field-group">
-            Demo 访问密钥
+            {student ? (saved ? "个人密码" : "设置个人密码") : "教师密钥"}
             <input
               ref={access}
               className="input"
@@ -248,16 +319,17 @@ function Login({
               required
               maxLength={256}
               disabled={busy}
-              autoComplete="new-password"
-              placeholder="每次解锁时输入"
+              minLength={student ? 8 : 1}
+              autoComplete={student && !saved ? "new-password" : "current-password"}
+              placeholder={student ? (saved ? "输入个人密码" : "至少 8 位") : "输入教师密钥"}
             />
           </label>
           {error && <p role="alert">{error}</p>}
           <button type="submit" className="btn btn--primary" disabled={busy}>
             <KeyRound size={16} />
-            {busy ? "正在连接…" : saved ? "解锁" : "使用邀请进入"}
+            {busy ? "正在连接…" : !student ? "进入工作台" : saved ? "解锁" : "使用邀请进入"}
           </button>
-          <small>本机保留设备身份。退出后需要重新输入密钥。</small>
+          <small>{student ? "学生身份保存在当前浏览器，退出后用个人密码解锁。" : "电脑和手机共用同一把教师密钥，研究记录同步更新。"}</small>
         </form>
       </main>
     </div>
@@ -275,6 +347,16 @@ function Connected({
 }) {
   const { data, error, streaming, refresh, mutate } = useDemo(session, lock);
   const role = data?.me.role;
+  const [manage, setManage] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [outcome, setOutcome] = useState("");
+  async function endOthers() {
+    setEnding(true);
+    try {
+      const result = await mutate("logout-others", {}) as {count: number};
+      setOutcome("已退出其他 " + result.count + " 个会话。");
+    } catch (e) { setOutcome(message(e)); } finally { setEnding(false); }
+  }
   const loading = (
     <p className="state-panel" role="status">
       正在打开研究空间…
@@ -295,13 +377,27 @@ function Connected({
           <button className="btn icon" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
             <RefreshCw size={16} />
           </button>
+          {data && <button className="btn icon" title="登录设备" aria-label="登录设备" onClick={() => {
+            setOutcome(""); setManage(true);
+          }}><MonitorSmartphone size={17}/></button>}
           <Theme />
-          <button className="btn subtle" title="退出并保留本机身份" onClick={logout}>
+          <button className="btn subtle" aria-label="退出" title="退出并保留本机身份" onClick={logout}>
             <LockKeyhole size={15} />
             退出
           </button>
         </div>
       </header>
+      {manage && data && <Dialog title="登录设备" close={() => setManage(false)} busy={ending}>
+        <div className="project-fields">
+          <p>当前身份有 {data.session_count} 个有效会话。每次登录有效 12 小时。</p>
+          <small>退出其他会话后，本机仍会保留登录，其他设备需要重新登录。</small>
+          {outcome && <p role="status">{outcome}</p>}
+          <button className="btn" disabled={ending || data.session_count < 2} onClick={endOthers}>
+            退出其他会话
+          </button>
+          <button className="btn btn--primary" disabled={ending} onClick={() => setManage(false)}>完成</button>
+        </div>
+      </Dialog>}
       {error && (
         <p className="warning" role="alert">
           {error} 正在重连…
@@ -333,6 +429,7 @@ export function DemoApp({ initialInvite }: { initialInvite: string }) {
   const [session, setSession] = useState<Session>();
   const [invite, setInvite] = useState(initialInvite);
   const [notice, setNotice] = useState("");
+  const [restoring, setRestoring] = useState(!desktop && !initialInvite);
   const [leaving, setLeaving] = useState(false);
   const lock = useCallback((reason: string) => {
     setSession(undefined);
@@ -344,13 +441,28 @@ export function DemoApp({ initialInvite }: { initialInvite: string }) {
     lock("");
     try {
       await request(session, "logout", {});
-      setNotice("已退出，本机身份已保留。");
+      setNotice("已退出当前设备。");
     } catch (e) {
       setNotice("本机已锁定，服务端退出未确认。" + message(e));
     } finally {
       setLeaving(false);
     }
   }, [lock, session]);
+  useEffect(() => {
+    if (desktop || initialInvite) return;
+    const server = previousServer();
+    let active = true;
+    void request<{ id: string }>({ server, token: "" }, "session")
+      .then(({id}) => {
+        if (active) setSession({ server, token: "", memberId: id });
+      })
+      .catch(() => {
+        /* An expired cookie leaves the login form visible. */
+      }).finally(() => { if (active) setRestoring(false); });
+    return () => {
+      active = false;
+    };
+  }, [initialInvite]);
   useLayoutEffect(() => {
     function consume() {
       const value = new URLSearchParams(location.hash.slice(1)).get("invite");
@@ -365,7 +477,7 @@ export function DemoApp({ initialInvite }: { initialInvite: string }) {
   }, [logout]);
   return (
     <div className="demo-app">
-      {leaving ? (
+      {restoring ? <p className="state-panel" role="status">正在打开研究空间…</p> : leaving ? (
         <p className="state-panel" role="status">
           正在退出…
         </p>

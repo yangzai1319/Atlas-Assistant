@@ -28,7 +28,7 @@ __HOST__ {
     handle {
         header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
         reverse_proxy 127.0.0.1:18761 {
-            header_up -Cookie
+            header_up Cookie "atlas_demo_session={http.request.cookie.atlas_demo_session}"
         }
     }
 }

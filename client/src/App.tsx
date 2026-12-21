@@ -15,20 +15,7 @@ const ChatView = lazy(() => import("./features/ChatView").then(m => ({ default: 
 const MediaView = lazy(() => import("./features/MediaView").then(m => ({ default: m.MediaView })));
 const AutonomyView = lazy(() => import("./features/AutonomyView"));
 
-const DemoApp = lazy(async () => {
-  const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
-  if (invite !== null) history.replaceState(history.state, "", location.pathname + location.search);
-  const { DemoApp } = await import("./features/DemoApp");
-  return { default: () => <DemoApp initialInvite={invite ?? ""}/> };
-});
-
 export function App() {
-  return import.meta.env.VITE_ATLAS_DEMO === '1'
-    ? <Suspense fallback={<div className="state-panel" role="status">正在打开…</div>}><DemoApp /></Suspense>
-    : <AtlasApp />;
-}
-
-function AtlasApp() {
   const [config, setConfig] = useState(loadServerConfig);
   const api = useMemo(() => new AtlasApi(config), [config]);
   const [version, setVersion] = useState(0);
