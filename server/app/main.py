@@ -38,6 +38,7 @@ from app.memory.distiller import build_compaction_checkpoint
 from app.memory.retriever import MemoryRetriever
 from app.memory.vault_sync import VaultManager, estimate_tokens
 from app.ops.probes import run_readonly_probe
+from app.projects import router as projects_router
 from app.ws_hub import WebSocketHub
 
 
@@ -192,6 +193,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await repo.close()
 
     app = FastAPI(title="Atlas Personal Research Assistant", version="0.1.0", lifespan=lifespan)
+    app.include_router(projects_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[

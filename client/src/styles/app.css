@@ -619,6 +619,10 @@
     display: none;
   }
 
+  .media-head {
+    flex-wrap: wrap;
+  }
+
   .seam-grid--two,
   .seam-grid--wide {
     grid-template-columns: minmax(0, 1fr);

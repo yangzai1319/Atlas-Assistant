@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import type { Project, ProjectDetail, ProjectRow, Section, Source, SourceType } from "./projects";
 import type {
   ChatMessage,
   ContactProfile,
@@ -85,6 +86,32 @@ export class AtlasApi {
 
   getHealth(): Promise<HealthInfo> {
     return this.request<HealthInfo>("/health");
+  }
+
+  listProjects(): Promise<{ projects: ProjectRow[] }> {
+    return this.request("/api/v1/projects");
+  }
+
+  projectDetail(id: string): Promise<ProjectDetail> {
+    return this.request(`/api/v1/projects/${encodeURIComponent(id)}`);
+  }
+
+  projectSources(kind: Exclude<SourceType, "manual">, query: string): Promise<{ sources: Source[] }> {
+    return this.request(`/api/v1/project-sources/${kind}?q=${encodeURIComponent(query)}`);
+  }
+
+  saveProjectRecord(
+    projectId: string | undefined, section: "project" | Section, itemId: string | undefined,
+    body: Record<string, string | null>, version?: string,
+  ): Promise<{ project: Project } | { item: { id: string } }> {
+    const base = "/api/v1/projects" + (projectId ? "/" + encodeURIComponent(projectId) : "");
+    const path = section === "project" ? base
+      : base + "/" + section + (itemId ? "/" + encodeURIComponent(itemId) : "");
+    return this.request(path, {
+      method: version ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json", ...(version ? { "If-Match": `"${version}"` } : {}) },
+      body: JSON.stringify(body),
+    });
   }
 
   listLanes(laneType?: string): Promise<{ lanes: Lane[]; context_soft_limit: number }> {

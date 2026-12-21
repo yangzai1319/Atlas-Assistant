@@ -50,12 +50,20 @@ class Repository:
     async def append_event(
         self, event_type: str, payload: dict[str, Any], lane_id: str | None = None
     ) -> dict[str, Any]:
+        event = await self.insert_event(self.conn, event_type, payload, lane_id)
+        await self.conn.commit()
+        return event
+
+    @staticmethod
+    async def insert_event(
+        db: aiosqlite.Connection, event_type: str, payload: dict[str, Any], lane_id: str | None = None
+    ) -> dict[str, Any]:
+        """Stage an event in the caller's transaction."""
         now = utc_now()
-        cur = await self.conn.execute(
+        cur = await db.execute(
             "INSERT INTO ws_events(event_type, lane_id, payload_json, created_at) VALUES (?, ?, ?, ?)",
             (event_type, lane_id, json.dumps(payload, ensure_ascii=False), now),
         )
-        await self.conn.commit()
         return {
             "seq": cur.lastrowid,
             "event_type": event_type,

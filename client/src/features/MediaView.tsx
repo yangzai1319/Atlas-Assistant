@@ -56,7 +56,7 @@ export function MediaView({ api, assets, onRefreshAll, onOpenLightbox }: MediaVi
   return (
     <div className="seam-grid">
       <section className="pane">
-        <div className="pane-head">
+        <div className="pane-head media-head">
           <div className="action-row">
             <h2>双向媒体与解析库</h2>
             {["all", "image", "video", "document", "data"].map((kind) => (

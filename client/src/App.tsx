@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, BookOpen, FolderOpen, Inbox, MessageSquare, Settings } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, BookOpen, FolderKanban, FolderOpen, Inbox, MessageSquare, Settings } from "lucide-react";
 import { AtlasApi, isTauriRuntime, loadServerConfig, saveServerConfig } from "./lib/api";
 import type {
   ChatMessage,
@@ -14,13 +14,15 @@ import type {
   ServerConfig,
 } from "./lib/types";
 import { AtlasWsClient, type WsStatus } from "./lib/ws";
-import { ChatView } from "./features/ChatView";
 import { InboxView } from "./features/InboxView";
 import { MemoryView } from "./features/MemoryView";
 import { OpsView } from "./features/OpsView";
-import { MediaView } from "./features/MediaView";
+import { ProjectsView } from "./features/ProjectsView";
 
-type TabKey = "chat" | "inbox" | "memory" | "ops" | "media";
+const ChatView = lazy(() => import("./features/ChatView").then((m) => ({ default: m.ChatView })));
+const MediaView = lazy(() => import("./features/MediaView").then((m) => ({ default: m.MediaView })));
+
+type TabKey = "projects" | "chat" | "inbox" | "memory" | "ops" | "media";
 
 export function App() {
   const [config, setConfig] = useState<ServerConfig>(() => loadServerConfig());
@@ -28,7 +30,13 @@ export function App() {
   const [editUrl, setEditUrl] = useState(config.serverUrl);
   const [editToken, setEditToken] = useState(config.token);
 
-  const [tab, setTab] = useState<TabKey>("chat");
+  const [route, setRoute] = useState(window.location.hash);
+  const [projectRevision, setProjectRevision] = useState(0);
+  useEffect(() => {
+    const update = () => setRoute(window.location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
   const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -112,15 +120,25 @@ export function App() {
   }, [refreshAll]);
 
   useEffect(() => {
+    let projectRefresh: number | undefined;
+    let workspaceRefresh: number | undefined;
+    // Coalesce replayed events when reconnecting after a long worker run.
+    function scheduleRefresh() {
+      window.clearTimeout(workspaceRefresh);
+      workspaceRefresh = window.setTimeout(() => void refreshAll(), 100);
+    }
     const ws = new AtlasWsClient(
       config,
       (ev) => {
-        if (ev.event_type === "turn.delta" && ev.lane_id === activeLaneId) {
+        if (ev.event_type === "project.updated") {
+          window.clearTimeout(projectRefresh);
+          projectRefresh = window.setTimeout(() => setProjectRevision((v) => v + 1), 150);
+        } else if (ev.event_type === "turn.delta" && ev.lane_id === activeLaneId) {
           const delta = String(ev.payload.delta ?? "");
           setStreamingText((prev) => prev + delta);
         } else if (ev.event_type === "turn.completed") {
           setStreamingText("");
-          void refreshAll();
+          scheduleRefresh();
         } else if (
           ev.event_type === "message.created" ||
           ev.event_type === "draft.updated" ||
@@ -130,13 +148,17 @@ export function App() {
           ev.event_type === "media.parsed" ||
           ev.event_type === "ops.snapshot"
         ) {
-          void refreshAll();
+          scheduleRefresh();
         }
       },
       setWsStatus,
     );
     ws.start();
-    return () => ws.stop();
+    return () => {
+      window.clearTimeout(projectRefresh);
+      window.clearTimeout(workspaceRefresh);
+      ws.stop();
+    };
   }, [config, activeLaneId, refreshAll]);
 
   function handleSelectLane(laneId: string) {
@@ -156,12 +178,15 @@ export function App() {
   const pendingApprovalCount = approvals.filter((a) => a.status === "pending").length;
 
   const navItems: { key: TabKey; label: string; icon: typeof MessageSquare; badge?: number }[] = [
+    { key: "projects", label: "项目", icon: FolderKanban },
     { key: "chat", label: "对话", icon: MessageSquare },
     { key: "inbox", label: "待审草稿", icon: Inbox, badge: pendingDraftCount },
     { key: "memory", label: "长期记忆", icon: BookOpen },
     { key: "ops", label: "科研运维", icon: Activity, badge: pendingApprovalCount },
     { key: "media", label: "媒体库", icon: FolderOpen },
   ];
+  const [page, projectId, view] = route.slice(1).split("/");
+  const tab = navItems.find((item) => item.key === page)?.key ?? "projects";
 
   return (
     <div className="atlas-shell">
@@ -178,7 +203,7 @@ export function App() {
               type="button"
               className="nav-tab"
               aria-selected={tab === key}
-              onClick={() => setTab(key)}
+              onClick={() => { window.location.hash = key; }}
             >
               <Icon size={15} />
               <span>{label}</span>
@@ -233,35 +258,40 @@ export function App() {
       )}
 
       <main className="workspace-main">
-        {tab === "chat" && (
-          <ChatView
-            api={api}
-            lanes={lanes}
-            activeLaneId={activeLaneId}
-            messages={messages}
-            streamingText={streamingText}
-            mediaMap={mediaMap}
-            pendingApprovals={approvals.filter((a) => a.status === "pending")}
-            contextSoftLimit={contextSoftLimit}
-            loading={loading}
-            error={error}
-            onSelectLane={handleSelectLane}
-            onRefreshAll={refreshAll}
-            onOpenLightbox={setLightboxAsset}
-          />
-        )}
-        {tab === "inbox" && (
-          <InboxView api={api} drafts={drafts} loading={loading} error={error} onRefreshAll={refreshAll} />
-        )}
-        {tab === "memory" && (
-          <MemoryView api={api} coreDocs={coreDocs} facts={facts} contacts={contacts} onRefreshAll={refreshAll} />
-        )}
-        {tab === "ops" && (
-          <OpsView api={api} health={health} snapshots={snapshots} approvals={approvals} onRefreshAll={refreshAll} />
-        )}
-        {tab === "media" && (
-          <MediaView api={api} assets={assets} onRefreshAll={refreshAll} onOpenLightbox={setLightboxAsset} />
-        )}
+        <Suspense fallback={<div className="state-panel" role="status">正在打开工作区…</div>}>
+          {tab === "projects" && (
+            <ProjectsView api={api} projectId={projectId} view={view} revision={projectRevision} />
+          )}
+          {tab === "chat" && (
+            <ChatView
+              api={api}
+              lanes={lanes}
+              activeLaneId={activeLaneId}
+              messages={messages}
+              streamingText={streamingText}
+              mediaMap={mediaMap}
+              pendingApprovals={approvals.filter((a) => a.status === "pending")}
+              contextSoftLimit={contextSoftLimit}
+              loading={loading}
+              error={error}
+              onSelectLane={handleSelectLane}
+              onRefreshAll={refreshAll}
+              onOpenLightbox={setLightboxAsset}
+            />
+          )}
+          {tab === "inbox" && (
+            <InboxView api={api} drafts={drafts} loading={loading} error={error} onRefreshAll={refreshAll} />
+          )}
+          {tab === "memory" && (
+            <MemoryView api={api} coreDocs={coreDocs} facts={facts} contacts={contacts} onRefreshAll={refreshAll} />
+          )}
+          {tab === "ops" && (
+            <OpsView api={api} health={health} snapshots={snapshots} approvals={approvals} onRefreshAll={refreshAll} />
+          )}
+          {tab === "media" && (
+            <MediaView api={api} assets={assets} onRefreshAll={refreshAll} onOpenLightbox={setLightboxAsset} />
+          )}
+        </Suspense>
       </main>
 
       <nav className="mobile-bar" aria-label="移动端导航">
@@ -270,10 +300,10 @@ export function App() {
             key={key}
             type="button"
             aria-selected={tab === key}
-            onClick={() => setTab(key)}
+            onClick={() => { window.location.hash = key; }}
           >
             <Icon size={17} />
-            <span>{label}</span>
+            <span>{key === "inbox" ? "待审" : key === "memory" ? "记忆" : key === "ops" ? "运维" : label}</span>
           </button>
         ))}
       </nav>

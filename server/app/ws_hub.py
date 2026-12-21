@@ -48,6 +48,10 @@ class WebSocketHub:
         else:
             envelope = await self.repo.append_event(event_type, payload, lane_id=lane_id)
 
+        await self.broadcast(envelope)
+        return envelope
+
+    async def broadcast(self, envelope: dict[str, Any]) -> None:
         async with self._lock:
             sockets = list(self._connections)
         dead: list[WebSocket] = []
@@ -60,4 +64,3 @@ class WebSocketHub:
             async with self._lock:
                 for ws in dead:
                     self._connections.discard(ws)
-        return envelope

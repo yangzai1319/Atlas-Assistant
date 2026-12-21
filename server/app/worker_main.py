@@ -6,6 +6,7 @@ import asyncio
 import logging
 
 from app.config import Settings
+from app.db.projects import summarize_projects
 from app.db.repository import Repository
 from app.media.parser import MediaParser
 from app.ops.probes import run_readonly_probe
@@ -36,6 +37,9 @@ async def run_worker_loop(settings: Settings | None = None) -> None:
             if now - last_probe >= cfg.heartbeat_interval_sec:
                 snap = await run_readonly_probe(repo, cfg)
                 await repo.append_event("ops.snapshot", snap)
+                changed = await summarize_projects(repo)
+                if changed:
+                    logger.info("Updated heartbeat digests for %d projects", changed)
                 logger.info("Ops heartbeat: %s (%s)", snap["status"], snap["summary"])
                 last_probe = now
 

@@ -195,3 +195,89 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
+
+-- Project facts are independent of chat history and execution approvals.
+CREATE TABLE IF NOT EXISTS projects (
+    project_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('active','paused','done')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS project_milestones (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    title TEXT NOT NULL,
+    due_date TEXT,
+    status TEXT NOT NULL CHECK(status IN ('pending','done')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_milestones ON project_milestones(project_id);
+
+CREATE TABLE IF NOT EXISTS project_evidence (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    source_type TEXT NOT NULL CHECK(source_type IN ('manual','message','media','snapshot','draft')),
+    source_ref TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    source_excerpt TEXT NOT NULL,
+    source_time TEXT,
+    summary TEXT NOT NULL,
+    confidence TEXT NOT NULL CHECK(confidence IN ('unverified','supported','disputed')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(project_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS project_decisions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','decided')),
+    outcome TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    evidence_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (project_id, evidence_id) REFERENCES project_evidence(project_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_decisions ON project_decisions(project_id, status);
+
+CREATE TABLE IF NOT EXISTS project_actions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('todo','blocked','done')),
+    prerequisite TEXT NOT NULL,
+    approval TEXT NOT NULL CHECK(approval IN ('manual','required')),
+    acceptance TEXT NOT NULL,
+    result TEXT NOT NULL,
+    evidence_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (project_id, evidence_id) REFERENCES project_evidence(project_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_actions ON project_actions(project_id, status);
+
+-- Monotonic cursor keeps same-second edits distinct across worker restarts.
+CREATE TABLE IF NOT EXISTS project_changes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    section TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_changes ON project_changes(project_id, seq);
+
+CREATE TABLE IF NOT EXISTS project_digests (
+    project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
+    last_seq INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
