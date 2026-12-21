@@ -1,0 +1,70 @@
+.sr-only,.skip-nav:not(:focus) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.skip-nav:focus { position:fixed; z-index:30; top:4px; left:4px; background:var(--color-paper-2); padding:8px; }
+.rail {
+  position:fixed; inset:0 auto 0 0; z-index:12; width:var(--rail-width); display:flex; flex-direction:column;
+  gap:4px; padding:env(safe-area-inset-top) 10px max(12px,env(safe-area-inset-bottom)) 14px;
+  background:var(--color-paper); color:var(--color-ink-2); border:0; border-right:1px solid var(--color-rule);
+}
+.rail-head,.wordmark,.page-bar,.page-tools,.trail,.trail a,.trail-parent,.jump-input { display:flex; align-items:center; }
+.rail-head { min-height:56px; justify-content:space-between; padding-left:8px; }
+.rail-head .btn { color:var(--color-muted); }
+.wordmark { gap:10px; font-size:17px; font-weight:600; color:var(--color-ink); letter-spacing:-.015em; }
+.wordmark:hover { text-decoration:none; }
+.rail-index { flex:1; overflow:auto; padding:0 0 12px 14px; margin-left:-14px; scrollbar-width:thin; }
+.rail-index section { margin-top:20px; }
+.rail-index h2 { font-size:12px; color:var(--color-muted); font-weight:500; padding:4px 10px 6px; }
+.rail-row {
+  display:flex; align-items:center; width:100%; gap:11px; color:var(--color-ink-2);
+  padding:6px 10px; min-height:35px; text-align:left; background:transparent; border:0; border-radius:4px;
+}
+.rail-row:hover,.rail-row[aria-current=page],.rail-row[aria-selected=true] {
+  text-decoration:none; background:var(--color-hover-grey); color:var(--color-ink);
+}
+.rail-row:focus-visible { outline-offset:-2px; }
+.rail-row:active { background:var(--color-pressed); }
+.rail-row[aria-current=page] { font-weight:600; }
+.rail-row svg { color:var(--color-muted); }
+.rail-row[aria-current=page] svg { color:var(--color-ink); stroke-width:1.9; }
+.rail-search kbd { margin-left:auto; font:400 12px var(--font-body); color:var(--color-muted); }
+.rail-place { position:relative; }
+.rail-grip { display:flex; position:absolute; height:100%; width:16px; left:-14px; align-items:center; justify-content:center; cursor:grab; opacity:0; color:var(--color-muted); transition:opacity 150ms; }
+.rail-place:hover .rail-grip,.rail-place:focus-within .rail-grip { opacity:1; }
+.rail-place[data-target] { outline:1px solid var(--color-link-blue); border-radius:4px; outline-offset:-1px; }
+.rail-foot { padding-top:8px; border-top:1px solid var(--color-rule); }
+.page-bar {
+  position:sticky; top:0; z-index:10; height:var(--header-height);
+  background:var(--color-paper-2); padding:env(safe-area-inset-top) 20px 0; gap:8px;
+}
+.page-tools { flex:none; margin-left:auto; gap:2px; }
+.page-tools .btn,.page-bar>.btn { color:var(--color-muted); }
+.trail { min-width:0; gap:8px; font-size:13px; color:var(--color-ink-2); }
+.trail a { color:var(--color-ink); border-radius:4px; padding:4px 6px; gap:7px; white-space:nowrap; }
+.trail a:hover { text-decoration:none; background:var(--color-hover-grey); }
+.trail svg { color:var(--color-muted); }
+.trail-parent { gap:12px; color:var(--color-muted); white-space:nowrap; }
+.trail-title,.jump-list .rail-row span,.jump-list .rail-row small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.page-bar .menu-button { display:none; }
+.rail.mobile-rail { margin:0; padding-left:16px; max-height:none; max-width:88vw; width:290px; height:100dvh; }
+.mobile-rail::backdrop { background:var(--overlay); }
+.mobile-rail .rail-row { min-height:42px; }
+.mobile-rail kbd { display:none; }
+.jump-input { padding:10px 20px; gap:10px; border-bottom:1px solid var(--color-rule); }
+.jump-input input { flex:1; font-size:16px; padding:6px 0; background:none; outline:0; border:none; }
+.jump-list { max-height:48dvh; overflow:auto; padding:8px; }
+.jump-list small { margin-left:auto; max-width:45%; }
+.jump-foot { color:var(--color-muted); font-size:12px; padding:10px 16px; border-top:1px solid var(--color-rule); }
+@media(min-width:1025px) {
+  .atlas-shell:has(.desktop-rail) { padding-left:var(--rail-width); }
+  .atlas-shell:has(.desktop-rail) .quick-search { display:none; }
+}
+@media(max-width:1024px) {
+  .desktop-rail,.page-bar .expand-button { display:none; }
+  .page-bar .menu-button { display:flex; }
+}
+@media(max-width:42rem) {
+  .trail-parent { display:none; }
+  .trail { gap:4px; }
+  .page-bar { padding-inline:12px; border-bottom:1px solid var(--color-rule); gap:0; }
+  .page-bar .btn { min-width:36px; padding-inline:4px; }
+  .rail-index section { margin-top:12px; }
+}

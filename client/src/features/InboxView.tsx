@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { MailPlus, PenLine, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronUp, Copy, MailPlus, Paperclip, PenLine, RefreshCw, Send } from "lucide-react";
 import type { AtlasApi } from "../lib/api";
 import { draftStates, needsReply, problem, stamp } from "../lib/display";
 import type { ProjectRow } from "../lib/projects";
 import type { DraftTask, MemoryFact } from "../lib/types";
 import { Dialog } from "../components/Dialog";
 import { Collect } from "../components/Collect";
+import { AutoTextarea } from "../components/AutoTextarea";
 import "../styles/mail.css";
 
 type Props = {
@@ -133,10 +134,10 @@ function Mailbox({api,refresh}:{api:AtlasApi;refresh:()=>Promise<void>}) {
       setBusy(false);
     }
   }
-  return <div className="mailbox">
-    {state?.enabled ? <div className="action-row spread"><small>{state.last_sync?"上次收信 "+stamp(state.last_sync):"等待首次收信"}</small>
-      <button className="btn subtle" disabled={busy} onClick={()=>void sync()}>{busy?"收信中…":"收取来信"}</button></div> :
-      state && <small>尚未接入邮箱，当前可模拟来信。</small>}
+  return <div className="mailbox" aria-busy={busy}>
+    {state?.enabled ? <div className="action-row"><small>{state.last_sync?"上次收信 "+stamp(state.last_sync):"等待首次收信"}</small>
+      <button className="btn subtle" disabled={busy} onClick={()=>void sync()}><RefreshCw size={14}/>{busy?"收信中…":"收取来信"}</button></div> :
+      state ? <small>尚未接入邮箱，当前可模拟来信。</small> : !message && <small role="status">正在读取收件状态…</small>}
     {state?.error?<p role="alert">{state.error}</p>:message && <p role="status">{message}</p>}
   </div>;
 }
@@ -146,6 +147,8 @@ export function InboxView(props: Props) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [created, setCreated] = useState<DraftTask | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const index = useRef<HTMLElement>(null);
+  const openReader = useRef<string | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit | undefined>>({});
   const ordered = [...drafts];
   if (created && !drafts.some(d => d.draft_id === created.draft_id)) ordered.unshift(created);
@@ -153,25 +156,71 @@ export function InboxView(props: Props) {
   const [initialId] = useState(ordered[0]?.draft_id);
   const selected = draftId ? ordered.find(d => d.draft_id === draftId) :
     ordered.find(d => d.draft_id === initialId) ?? ordered[0];
-  return <div className="seam-grid seam-grid--wide">
-    <aside className="pane pane--deep">
-      <div className="pane-head"><h2>邮件</h2>
+  const groups = [
+    { label: "待审核", items: ordered.filter(d => needsReply(d.state)) },
+    { label: "处理中", items: ordered.filter(d => !needsReply(d.state) && !["SENT", "DISMISSED"].includes(d.state)) },
+    { label: "已处理", items: ordered.filter(d => ["SENT", "DISMISSED"].includes(d.state)) },
+  ];
+  useEffect(() => {
+    const current = index.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (current && index.current && index.current.scrollHeight > index.current.clientHeight) {
+      index.current.scrollTop = current.offsetTop - 36;
+    }
+    if (openReader.current === selected?.draft_id && !expanded) {
+      openReader.current = null;
+      const title = document.getElementById("mail-subject");
+      title?.focus({preventScroll: true});
+      title?.scrollIntoView({block: "nearest"});
+    }
+  }, [selected?.draft_id, selected?.state, expanded, draftId]);
+  return <div className="mail-workspace" data-empty={!ordered.length}>
+    <header className="mail-heading">
+      <h1>收件箱</h1>
+      <div className="action-row">
+        <button className="btn subtle mail-sim" onClick={() => setMode("simulate")}><MailPlus size={16}/>模拟来信</button>
         <button className="btn btn--primary" onClick={() => setMode("compose")}><PenLine size={16}/>写邮件</button>
       </div>
       <Mailbox api={api} refresh={onRefreshAll}/>
-      {ordered.length === 0 && <p className="state-panel">暂时没有邮件。</p>}
-      <div id="mail-index" className="pane-list mail-index" data-expanded={expanded}>
-        {ordered.map(d => <a key={d.draft_id} className="list-row" href={"#inbox/" + d.draft_id} onClick={() => setExpanded(false)} aria-current={selected === d}>
-          <strong className="list-row-title">{d.external_message?.subject || d.subject || "无主题"}</strong>
-          <span>{isOutgoing(d) ? "发给 " + d.recipients.join("、") : d.external_message?.sender_name}</span>
-          <span className="list-row-sub">{edits[d.draft_id] ? "有未保存的修改" : mailStatus(d)}
-            <time dateTime={d.updated_at}>{stamp(d.updated_at)}</time></span>
-        </a>)}
-      </div>
-      {ordered.length > 2 && <button className="btn subtle list-toggle" aria-controls="mail-index" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? "收起邮件" : "查看全部 " + ordered.length + " 封邮件"}</button>}
-      <button className="btn subtle mail-sim" onClick={() => setMode("simulate")}><MailPlus size={16}/>模拟来信</button>
-    </aside>
+    </header>
+    {!ordered.length && !draftId && <div className="mail-empty">
+      <h2>暂时没有邮件</h2><p>收到来信或保存草稿后，可以在这里核对和修改回复。</p>
+    </div>}
+    <div className="seam-grid seam-grid--wide mail-layout">
+    {!!ordered.length && <aside className="pane pane--deep mail-sidebar">
+      <nav id="mail-index" ref={index} aria-label="邮件列表" className="pane-list mail-index" data-open={expanded}>
+        {groups.map(({label, items}) => !!items.length && <section key={label} className="mail-group"
+          data-current={selected && items.includes(selected)}>
+          <h2>{label}<span>{items.length}</span></h2>
+          {items.map(d => {
+            const outgoing = isOutgoing(d);
+            const who = outgoing ? "发给 " + d.recipients.join("、") : d.external_message?.sender_name || d.external_message?.sender_address;
+            const subject = d.external_message?.subject || d.subject || "无主题";
+            const when = outgoing ? d.updated_at : d.external_message?.received_at || d.updated_at;
+            return <a key={d.draft_id} className="list-row" href={"#inbox/" + d.draft_id}
+              aria-label={[who, subject, mailStatus(d)].filter(Boolean).join("，")}
+              onClick={event => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                openReader.current = d.draft_id;
+                setExpanded(false);
+                if (draftId === d.draft_id && !expanded) {
+                  openReader.current = null;
+                  document.getElementById("mail-subject")?.focus();
+                }
+              }} aria-current={selected === d}>
+              <span className="mail-origin"><span title={who}>{who}</span><time dateTime={when}>{stamp(when)}</time></span>
+              <strong className="list-row-title" title={subject}>{subject}</strong>
+              <span className="list-row-sub">
+                {d.external_message?.media_ids?.length ? <Paperclip size={12} aria-label="有附件"/> : null}
+                {edits[d.draft_id] ? "有未保存的修改" : mailStatus(d)}
+              </span>
+            </a>;
+          })}
+        </section>)}
+      </nav>
+      {ordered.length > 1 && <button className="btn subtle list-toggle" aria-controls="mail-index" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
+        {expanded ? "收起邮件" : "查看全部 " + ordered.length + " 封邮件"}</button>}
+    </aside>}
     {mode && <NewMail api={api} mode={mode} close={() => setMode(null)} created={draft => {
       setCreated(draft); setMode(null); window.location.hash = "inbox/" + draft.draft_id; void onRefreshAll();
     }}/>}
@@ -181,7 +230,8 @@ export function InboxView(props: Props) {
         if (completed && prev[selected.draft_id] !== edits[selected.draft_id]) return prev;
         return { ...prev, [selected.draft_id]: edit };
       })}/> :
-      draftId && <p role="alert">这封邮件暂时无法打开。</p>}
+      draftId && <p role="alert">这封邮件暂时无法打开。 <a href="#inbox">返回收件箱</a></p>}
+    </div>
   </div>;
 }
 
@@ -253,22 +303,26 @@ function Reply({ api, draft, facts, reports, projects, onRefreshAll, edit, saveE
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [seconds, readOnly, editable, api, draft.draft_id, version, confirmVersion, stale, body, remember]);
-  return <section className="stack mail">
-    <div className="action-row spread"><h1>{incoming?.subject || draft.subject || "无主题"}</h1>
-      <span className="quiet">{mailStatus(draft)} · 第 {version} 版</span></div>
-    {incoming && <article className="entry">
-      <div className="action-row"><strong>{incoming.sender_name}</strong><small>{incoming.sender_address}</small>
+  return <section className="stack mail" aria-labelledby="mail-subject">
+    <header className="mail-info">
+      <h2 id="mail-subject" tabIndex={-1}>{incoming?.subject || draft.subject || "无主题"}</h2>
+      <div className="action-row"><span className="mail-status" data-pending={editable}>{mailStatus(draft)}</span>
+        <span className="quiet">第 {version} 版</span></div>
+    </header>
+    {incoming && <article className="entry mail-incoming">
+      <div className="action-row mail-from"><strong>{incoming.sender_name || incoming.sender_address}</strong>
+        {incoming.sender_address !== incoming.sender_name && incoming.sender_name && <small>{incoming.sender_address}</small>}
         <time dateTime={incoming.received_at}>{stamp(incoming.received_at)}</time></div>
-      <p>{incoming.body_text}</p>
+      {incoming.body_text ? <p>{incoming.body_text}</p> : <small>来信没有正文。</small>}
       {incoming.media_ids?.map((aid,i)=>{
         const report = reports?.find(r=>r.asset_id===aid);
-        return <div className="action-row" key={aid}>
-          <a href={"#media/"+aid}>{report?.filename || "来信附件 "+(i+1)}</a>
-          {report && <a className="btn" href={"#reports/"+report.id}>{report.state==="pending" ? "核对周报" : "查看周报"}</a>}
+        return <div className="action-row mail-attachment" key={aid}>
+          <a href={"#media/"+aid}><Paperclip size={15}/>{report?.filename || "来信附件 "+(i+1)}</a>
+          {report && <a className="btn subtle" href={"#reports/"+report.id}>{report.state==="pending" ? "核对周报" : "查看周报"}</a>}
         </div>;
       })}
     </article>}
-    <div className="action-row spread"><h2>{incoming ? "回复" : "邮件正文"}</h2>
+    <div className="action-row spread mail-reply-head"><h3>{incoming ? "回复" : "邮件正文"}</h3>
       {!dirty && <Collect api={api} projects={projects} kind="draft" id={draft.draft_id} text={draft.body_text} onSaved={() => void onRefreshAll()}/>}</div>
     {stale && <div className="mail-conflict">
       <strong role="alert">邮件已更新。下方编辑框保留了你的输入。</strong>
@@ -279,8 +333,8 @@ function Reply({ api, draft, facts, reports, projects, onRefreshAll, edit, saveE
           onClick={() => change(body, feedback)}>保留我的正文继续编辑</button>}
       </div>
     </div>}
-    <label className="field-group"><span className="field-label">收件人 {recipients || "待确认"}</span>
-      <textarea aria-label={incoming ? "回复正文" : "邮件正文"} rows={6} className="textarea" value={body}
+    <label className="field-group mail-body" data-final={!editable && !stale}><span className="field-label">收件人　{recipients || "待确认"}</span>
+      <AutoTextarea aria-label={incoming ? "回复正文" : "邮件正文"} rows={4} className="textarea" value={body}
         onChange={e => change(e.target.value, feedback)} readOnly={!editable || stale || busy}/></label>
     {editable && !stale && dirty && <div className="action-row spread">
       <small>正文尚未保存</small>
@@ -293,10 +347,10 @@ function Reply({ api, draft, facts, reports, projects, onRefreshAll, edit, saveE
     {editable && !stale && <>
       <div className="action-row mail-shortcuts" role="group" aria-label="快捷改稿">
         {["简短一点", "去掉落款", ...(canTranslate ? ["改成英文"] : [])].map(rule =>
-          <button key={rule} type="button" className="btn" disabled={busy || !body.trim() || confirmVersion !== null}
+          <button key={rule} type="button" className="btn subtle" disabled={busy || !body.trim() || confirmVersion !== null}
             onClick={() => revise(rule, true)}>{rule === "去掉落款" ? "去落款" : rule === "改成英文" ? "转英文" : rule}</button>)}
       </div>
-      <form className="action-row" onSubmit={e => {
+      <form className="action-row mail-request" onSubmit={e => {
         e.preventDefault();
         if (feedback.trim()) revise(feedback.trim());
       }}>
@@ -307,16 +361,16 @@ function Reply({ api, draft, facts, reports, projects, onRefreshAll, edit, saveE
       {!readOnly && draft.proposed_pref_update && <label><input type="checkbox" checked={remember} disabled={busy}
         onChange={e => setRememberVersion(e.target.checked ? version : null)}/>
         记住偏好「{draft.proposed_pref_update.replace(/^回复偏好（由改稿反馈提炼）：/, "")}」</label>}
-      <div className="action-row spread">
+      <div className="action-row spread mail-decisions">
         {readOnly ? <>
           <small role="status">{copied===body && copied?"已复制，请在邮箱中发送。":"只读收件。请在邮箱中回复，再标记处理结果。"}</small>
           <div className="action-row">
             <button className="btn" disabled={busy || !body.trim()} onClick={async ()=>{
               try {await navigator.clipboard.writeText(body);setCopied(body);setError("");}
               catch {setError("请选中正文手动复制。");}
-            }}>复制回复</button>
-            <button className="btn btn--primary" disabled={busy || dirty || !!feedback.trim()} onClick={()=>
-              void run(()=>api.markHandled(draft.draft_id,version),"状态未更新，请刷新后重试。")}>标记已处理</button>
+            }}><Copy size={15}/>复制回复</button>
+            <button className="btn btn--primary" disabled={busy || dirty || !!feedback.trim() || draft.state !== "PENDING_REVIEW"} onClick={()=>
+              void run(()=>api.markHandled(draft.draft_id,version),"状态未更新，请刷新后重试。")}><Check size={16}/>标记已处理</button>
           </div>
         </> : <>
         <button className="btn subtle" disabled={busy || dirty} onClick={() =>

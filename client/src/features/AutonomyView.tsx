@@ -393,8 +393,8 @@ export default function AutonomyView({ api, page, projectId }: {
   const retry = <div className="state-panel state-panel--error" role="alert">{error}
     <button className="btn" disabled={busy} onClick={() => void load()}>重新加载</button></div>;
   if (!data) return error ? retry : <div className="state-panel" role="status">正在读取提醒与计划…</div>;
-  return <div className="seam-grid seam-grid--wide projects autonomy">
-    <Plan data={data} />
+  return <div className="projects autonomy">
+    {tab==="inbox" && <Plan data={data} />}
     <section className="pane project-detail">
       <header className="project-header">
         <div className="project-row-head"><h1>提醒与计划</h1>

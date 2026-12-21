@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowUp, Check, Copy, Paperclip, Pencil, Plus, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUp, Check, Copy, History, Paperclip, Pencil, Plus, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AutoTextarea } from "../components/AutoTextarea";
 import { RichContent } from "../components/RichContent";
@@ -22,6 +22,8 @@ function chatTitle(lane: Lane) {
 export function ChatView(props: Props) {
   const { data, topic, projectId } = props;
   const [last] = useState(() => data.lanes[0]?.lane_id);
+  const [history,setHistory] = useState(false);
+  const [query,setQuery]=useState("");
   const [archives, setArchives] = useState<Lane[] | null>();
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState("");
@@ -60,22 +62,27 @@ export function ChatView(props: Props) {
     finally { setRestoring(false); }
   }
 
-  return <div className="seam-grid seam-grid--two discussion">
-    <aside className="pane pane--deep">
-      <div className="pane-head"><h2>对话</h2>
-        <div className="action-row">
-          <button className="btn icon" aria-label="已归档对话" title="已归档对话" onClick={() => void showArchives()}>
-            <ArchiveRestore size={17}/></button>
-          <a href="#chat/new" className="btn"><Plus size={16}/>新对话</a>
-        </div>
+  const term=query.trim().toLowerCase();
+  const matches=lanes.filter(l=>[chatTitle(l),projectName(l)].some(s=>s?.toLowerCase().includes(term)));
+  return <div className="discussion">
+    <div className="discussion-tools">
+      <button className="btn subtle" onClick={()=>{setHistory(true);setQuery("");}}><History size={16}/>最近对话</button>
+      <button className="btn subtle" aria-label="已归档对话" onClick={() => void showArchives()}><ArchiveRestore size={16}/>归档</button>
+      <a href="#chat/new" className="btn chat-new"><Plus size={16}/>新对话</a>
+    </div>
+    {history && <Dialog title="最近对话" close={()=>setHistory(false)}>
+      <label className="jump-input"><Search size={17}/><input type="search" aria-label="搜索对话和课题"
+        placeholder="查找对话或课题" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <div className="chat-index">
+        {!matches.length && <p className="state-panel">{query?"没有匹配的对话。":"还没有对话。"}</p>}
+        {matches.map(l=><a key={l.lane_id} className="list-row" aria-current={id===l.lane_id}
+          href={"#chat/"+l.lane_id} onClick={()=>setHistory(false)}>
+          <strong className="list-row-title">{chatTitle(l)}</strong>
+          {l.metadata?.project_id && <small className="chat-project">{projectName(l)}</small>}
+          <time dateTime={l.updated_at}>{stamp(l.updated_at)}</time>
+        </a>)}
       </div>
-      <div className="pane-list">{lanes.map(l => <a key={l.lane_id} className="list-row"
-        aria-current={id === l.lane_id} href={"#chat/" + l.lane_id}>
-        <strong className="list-row-title">{chatTitle(l)}</strong>
-        {l.metadata?.project_id && <small className="chat-project" title={projectName(l)}>{projectName(l)}</small>}
-        <time dateTime={l.updated_at}>{stamp(l.updated_at)}</time>
-      </a>)}</div>
-    </aside>
+    </Dialog>}
     {archives !== undefined && <Dialog title="已归档对话" close={() => setArchives(undefined)} busy={restoring}>
       <div className="project-fields">
         {error ? <p role="alert">{error}</p> : !archives ? <p role="status">正在读取…</p> :
@@ -266,9 +273,10 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
     finally { setBusy(""); }
   }
 
-  return <section className="pane thread">
+  const empty=!!entries && !entries.length && !partial && !readError;
+  return <section className={"pane thread"+(empty?" thread-empty":"")}>
     <div className="pane-head">
-      <div>{project && <a href={"#projects/" + projectId}>{project.name}</a>}<h2>{name}</h2></div>
+      <div>{project && <a href={"#projects/" + projectId}>{project.name}</a>}<h1>{name}</h1></div>
       {id && <button className="btn icon" aria-label="重命名或归档对话" title="重命名或归档对话" disabled={!!busy}
         onClick={() => { setAction("rename"); setTitle(name); setActionError(""); }}><Pencil size={16}/></button>}
       {id && !!messages?.length && <button type="button" className="btn subtle" disabled={!!busy} onClick={async () => {
@@ -306,7 +314,7 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
     }}>
       <div className="msg-list">
         {!entries ? !readError && <p role="status">正在读取对话…</p> :
-          !readError && !entries.length && !partial && <p className="quiet">{project?.goal || "想讨论什么？"}</p>}
+          empty && project?.goal && <p>{project.goal}</p>}
         {entries?.map(m => <article className={"msg-entry msg-entry--" + m.role} key={"message_id" in m ? m.message_id : "pending"}>
           <div className="action-row"><strong>{m.role === "user" ? "我" : m.role === "assistant" ? "Atlas" : "提示"}</strong>
             {"message_id" in m ? <time dateTime={m.created_at}>{stamp(m.created_at)}</time> : <span className="quiet">发送中…</span>}
@@ -347,5 +355,12 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
         <button className="btn btn--primary" disabled={!!busy || !messages || (!text.trim() && !files.length)}>发送<ArrowUp size={17}/></button>
       </div>
     </form>
+    {empty && !text && !files.length && <div className="chat-starters" aria-label="起笔">
+      {["梳理一篇论文","比较实验方案","准备组会提纲"].map((label,i)=>
+        <button key={label} className="btn subtle" type="button" onClick={e=>{
+          setText(["请梳理这篇论文的主要发现、证据和适用条件。","请比较下面两种实验方案，列出各自的限制和需要控制的变量。","请根据下面的材料整理组会提纲，标出待决定的问题和需要跟进的承诺。"][i]);
+          e.currentTarget.closest("section")?.querySelector("textarea")?.focus();
+        }}>{label}</button>)}
+    </div>}
   </section>;
 }

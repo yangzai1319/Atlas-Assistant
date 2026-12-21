@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Archive, BookOpen, CalendarDays, MessagesSquare, Moon, Settings2, Sun } from "lucide-react";
+import { Navigation } from "./components/Navigation";
 import { AtlasApi, loadServerConfig, saveServerConfig } from "./lib/api";
 import { useWorkspace } from "./lib/useWorkspace";
 import type { MediaAsset, ServerConfig } from "./lib/types";
@@ -14,11 +14,6 @@ const MemoryView = lazy(() => import("./features/MemoryView").then(m => ({ defau
 const ChatView = lazy(() => import("./features/ChatView").then(m => ({ default: m.ChatView })));
 const MediaView = lazy(() => import("./features/MediaView").then(m => ({ default: m.MediaView })));
 const AutonomyView = lazy(() => import("./features/AutonomyView"));
-
-const navigation = [
-  ["desk", "今日案头", CalendarDays], ["projects", "课题与成员", BookOpen],
-  ["chat", "对话", MessagesSquare], ["media", "资料与记忆", Archive],
-] as const;
 
 export function App() {
   const [config, setConfig] = useState(loadServerConfig);
@@ -46,9 +41,8 @@ function Workspace({ api, connect }: {api: AtlasApi; connect: (next: ServerConfi
   }, []);
   const [path, section, view, item] = route.slice(1).split("/");
   const page = ["reports", "projects", "autonomy", "inbox", "chat", "memory", "media", "ops"].includes(path) ? path : "desk";
-  const primary = ["reports", "inbox", "ops", "autonomy"].includes(page) ? "desk" : page === "memory" ? "media" : page;
   const data = useWorkspace(api, page);
-  const { drafts, assets, snapshots, approvals, loading, issues, refresh, status, offline } = data;
+  const { drafts, assets, snapshots, approvals, loading, issues, refresh, offline } = data;
   const warning = issues.find(label => label.includes("凭据")) ?? (offline ? "暂时连不上 Atlas，请检查连接设置。" :
     issues.length ? "暂时无法读取" + issues.join("、") : "");
   const openChat = (text: string, projectId?: string) => {
@@ -62,44 +56,13 @@ function Workspace({ api, connect }: {api: AtlasApi; connect: (next: ServerConfi
     try { localStorage.setItem("atlas.theme", theme); } catch { /* preference lasts for this visit */ }
   };
   return <div className="atlas-shell">
-    <header className="topbar">
-      <div className="bar-content">
-        <a className="brand" href="#desk" aria-label="Atlas 首页">
-          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
-            <circle cx="16" cy="16" r="13.4"/>
-            <g transform="rotate(28 16 16)"><ellipse cx="16" cy="16" rx="6.7" ry="13.4"/>
-              <path d="M2.6 16h26.8M5 8.4q11 6 22 0M5 23.6q11-6 22 0"/></g>
-          </svg>Atlas
-        </a>
-        <nav className="nav-tabs" aria-label="主导航">
-          {navigation.map(([key, label, Icon]) => <a key={key} href={"#" + key}
-            aria-current={key === primary ? "page" : undefined}><Icon size={17}/>{label}</a>)}
-        </nav>
-        <div className="action-row tools">
-          {!warning && status === "closed" && <button className="btn subtle" onClick={() => setSettings(true)}>正在重连</button>}
-          <button className="btn icon" aria-label={dark ? "切换到浅色" : "切换到深色"} title={dark ? "浅色" : "深色"}
-            onClick={chooseTheme}>{dark ? <Sun size={19}/> : <Moon size={18}/>}</button>
-          <button className="btn icon" title="设置" aria-label="设置" onClick={() => setSettings(true)}><Settings2 size={19}/></button>
-        </div>
-      </div>
-    </header>
-    <main className="workspace-main">
+    <a className="skip-nav" href="#content" onClick={e=>{e.preventDefault();document.getElementById("content")?.focus();}}>跳到正文</a>
+    <Navigation api={api} data={data} path={page===path ? route.slice(1) : "desk"}
+      dark={dark} theme={chooseTheme} settings={()=>setSettings(true)}/>
+    <main className="workspace-main" data-page={page} id="content" tabIndex={-1}>
       {warning && <div className="warning action-row" role="alert">{warning}
         <button className="btn subtle" onClick={() => void refresh()}>重试</button>
         <button className="btn subtle" onClick={() => setSettings(true)}>连接设置</button></div>}
-      {["reports","inbox","ops","autonomy"].includes(page) && <nav className="subnav" aria-label="案头工具">
-        <a href="#desk">今日案头</a>
-        <a href="#reports" aria-current={page === "reports" || undefined}>周报</a>
-        <a href="#inbox" aria-current={page === "inbox" || undefined}>邮件</a>
-        <a href="#autonomy" aria-current={page === "autonomy" || undefined}>提醒<span className="wide-label">与计划</span></a>
-        <a href="#ops" aria-current={page === "ops" || undefined}>设备<span className="wide-label">与操作</span></a>
-      </nav>}
-      {primary === "media" && <nav className="subnav" aria-label="资料与记忆">
-        <a href="#media" aria-current={page === "media" || undefined}>文件</a>
-        <a href="#memory" aria-current={page === "memory" && !section || undefined}>笔记</a>
-        <a href="#memory/profile" aria-current={section === "profile" || undefined}>个人偏好</a>
-        <a href="#memory/contacts" aria-current={section === "contacts" || undefined}>联系人</a>
-      </nav>}
       <Suspense fallback={<div className="state-panel" role="status">正在打开…</div>}>
         {page === "desk" ? <DeskView api={api} data={data} openChat={openChat}/> :
           loading ? <div className="state-panel" role="status">正在读取…</div> : offline ? null : <>
@@ -131,7 +94,8 @@ function Workspace({ api, connect }: {api: AtlasApi; connect: (next: ServerConfi
           connect({ serverUrl: serverUrl.href, token });
         } catch { setSettingsError("请检查服务地址、访问凭据和浏览器存储权限。"); }
       }}>
-        <nav className="action-row"><a href="#ops" onClick={() => setSettings(false)}>设备<span className="wide-label">与操作</span></a>
+        <nav className="action-row"><a href="#memory/profile" onClick={() => setSettings(false)}>个人偏好</a>
+          <a href="#ops" onClick={() => setSettings(false)}>设备<span className="wide-label">与操作</span></a>
           <a href="#autonomy/settings" onClick={() => setSettings(false)}>自动整理与提醒</a>
           <a href="#inbox" onClick={() => setSettings(false)}>收件状态</a></nav>
         <label className="field-group">服务地址<input name="url" type="url" required className="input" defaultValue={api.config.serverUrl}/></label>

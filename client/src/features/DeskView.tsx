@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { ArrowUpRight, Bell, BookOpen, CalendarDays, ChevronRight, CircleAlert, FilePenLine, Mail,
-  MessageCircle, NotebookPen, Scale, ShieldCheck, type LucideIcon } from "lucide-react";
+  MessageCircle, NotebookPen, Scale, ShieldCheck, UsersRound, ChevronDown, ChevronUp, type LucideIcon } from "lucide-react";
 import type { AtlasApi } from "../lib/api";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import { changeText, dateKey, needsReply, stamp } from "../lib/display";
 import { AutoTextarea } from "../components/AutoTextarea";
 import { reportCount } from "../lib/reports";
 import { PrepareMail } from "../components/PrepareMail";
-import { Ridgeline } from "../components/Ridgeline";
 import "../styles/desk.css";
 
 type Entry = { icon: LucideIcon; title: string; meta: string; date: string; href: string; urgent?: boolean; review?: boolean };
@@ -42,6 +41,7 @@ export function DeskView({ api, data, openChat }: {
     finally {setSaving(false);}
   }
   const [notice, setNotice] = useState("");
+  const [filter,setFilter]=useState(0);
   const [all, setAll] = useState(false);
   const now = agenda ? new Date(new Date(Date.now()+agenda.schedule.offset*60000).toISOString().slice(0,10)+"T12:00:00") : new Date();
   const today = dateKey(now);
@@ -93,6 +93,9 @@ export function DeskView({ api, data, openChat }: {
   }
   queue.sort((a,b) => Number(!!b.urgent) - Number(!!a.urgent) || Number(!!b.review) - Number(!!a.review) || (a.review && b.review ? 0 : a.date.localeCompare(b.date)));
   dates.sort((a,b) => a.date.localeCompare(b.date));
+  const tabs = ["全部","周报","邮件","其他"];
+  const groupOf=(item:Entry)=>item.href.startsWith("#reports/")?1:item.href.startsWith("#inbox/")?2:3;
+  const filtered=filter ? queue.filter(row=>groupOf(row)===filter) : queue;
   async function saveNote() {
     if (saving || !text.trim()) return;
     setSaving(true);
@@ -106,23 +109,31 @@ export function DeskView({ api, data, openChat }: {
 
   return <div className="desk">
     <header className="desk-heading">
-      <h1>今日案头</h1>
-      <time dateTime={today}>{now.toLocaleDateString("zh-CN",{year:"numeric", month:"long", day:"numeric"})}
-        <span>{now.toLocaleDateString("zh-CN",{weekday:"long"})}</span></time>
-      <Ridgeline/>
+      <div className="date-leaf" aria-hidden="true">
+        <svg viewBox="0 0 54 56" fill="none" stroke="currentColor" strokeLinecap="round">
+          <rect x="3" y="7" width="48" height="46" rx="4"/>
+          <path d="M3 19h48" stroke="var(--color-link-blue)"/>
+          <path d="M15 3v8M39 3v8" strokeWidth="3"/>
+        </svg><b>{now.getDate()}</b>
+      </div>
+      <div><h1>今日案头</h1>
+        <time dateTime={today}>{now.toLocaleDateString("zh-CN",{year:"numeric", month:"long", day:"numeric"})}
+          <span>{now.toLocaleDateString("zh-CN",{weekday:"long"})}</span></time>
+      </div>
+      <a className="btn subtle" href="#projects/members/meeting"><UsersRound size={16}/>本周组会</a>
     </header>
-    <div className="desk-columns">
-      <div>
+    <div className="desk-notes">
         <form className="quick-note" onSubmit={e => { e.preventDefault(); if (text.trim()) openChat(text.trim()); }}>
-          <AutoTextarea aria-label="随手记" rows={2} maxLength={8000} placeholder="记下一个想法，或写下想讨论的问题…"
+          <div className="quick-line"><NotebookPen size={18}/>
+          <AutoTextarea aria-label="随手记" rows={1} maxLength={8000} placeholder="随手记下想法、线索或问题…"
             disabled={saving} value={text} onChange={e => { setText(e.target.value); setNotice(""); setSuggestion(undefined); }}
-            onKeyDown={e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) e.currentTarget.form?.requestSubmit(); }}/>
+            onKeyDown={e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) e.currentTarget.form?.requestSubmit(); }}/></div>
           <div className="action-row">
             <button className="btn subtle" type="button" disabled={saving || !text.trim()} onClick={() => void saveNote()}>
-              <NotebookPen size={16}/>{saving ? "保存中…" : "存为笔记"}</button>
+              存为笔记</button>
             {text.trim() && <button type="button" className="btn subtle" disabled={saving} onClick={()=>void suggest()}>找关联</button>}
             <span role="status" className="quiet">{notice}</span>
-            <button className="btn btn--primary" disabled={saving || !text.trim()}>带入对话<ArrowUpRight size={16}/></button>
+            <button className={text.trim()?"btn btn--primary":"btn subtle"} disabled={saving || !text.trim()}>带入对话<ArrowUpRight size={16}/></button>
           </div>
         </form>
         {suggestion && <section className="note-suggestion">
@@ -147,22 +158,28 @@ export function DeskView({ api, data, openChat }: {
             <button className="btn subtle" onClick={()=>setSuggestion(undefined)}>收起</button>
           </div>
         </section>}
-        <section>
-          <div className="desk-head"><h2>等你处理{!loading && queue.length > 0 && <span>{queue.length}</span>}</h2>
-            <div className="action-row"><a href="#reports"><FilePenLine size={16}/>周报</a>
-              <a href="#inbox"><Mail size={16}/>邮件</a></div></div>
-          {loading ? <p role="status">正在整理待办…</p> : !queue.length && <p>{issues.length ? "待办尚未完整载入。" : "暂时没有待办。"}</p>}
-          {queue.slice(0, all ? undefined : 6).map(({icon: Icon, href, title, date, meta, urgent}) =>
-            <a className="task" href={href} key={href}>
-              <span className={"task-symbol" + (urgent ? " attention" : "")}><Icon size={19}/></span>
-              <span className="task-text"><strong>{title}</strong><small>{meta}</small></span>
-              <time dateTime={date}>{stamp(date)}</time><ChevronRight size={16}/>
-            </a>)}
-          {queue.length > 6 && <button className="btn subtle" onClick={() => setAll(!all)}>{all ? "收起" : "展开全部 " + queue.length + " 项"}</button>}
-        </section>
+    </div>
+    <section className="desk-block">
+      <div className="desk-head">
+        <h2>等你处理{!loading && <span>{filtered.length}</span>}</h2>
+        {!!queue.length && <div className="queue-filter" role="group" aria-label="筛选待办">
+          {tabs.map((name,i)=><button key={name} aria-pressed={filter===i}
+            onClick={()=>{setFilter(i);setAll(false);}}>{name}</button>)}
+        </div>}
       </div>
-      <aside>
-        <section>
+      {loading ? <p role="status">正在整理待办…</p> : !filtered.length &&
+        <p>{issues.length ? "待办尚未完整载入。" : filter ? "这类待办已经处理完了。" : "暂时没有待办。"}
+          {filter===1 && <a href="#reports">查看周报</a>}{filter===2 && <a href="#inbox">查看邮件</a>}</p>}
+      {filtered.slice(0,all?undefined:6).map(({icon:Icon,href,title,date,meta,urgent})=>
+        <a className="task" href={href} key={href}>
+          <Icon size={18} className={urgent?"attention":undefined}/>
+          <span className="task-text"><strong>{title}</strong><small>{meta}</small></span>
+          <time dateTime={date}>{stamp(date)}</time>
+        </a>)}
+      {filtered.length>6 && <button className="desk-more" onClick={()=>setAll(!all)} aria-expanded={all}>
+        {all ? <><ChevronUp size={15}/>收起</> : <><ChevronDown size={15}/>另有 {filtered.length-6} 项</>}</button>}
+    </section>
+        <section className="desk-block">
           <div className="desk-head"><h2>近期日程</h2>
             <a href="#autonomy"><Bell size={15}/>提醒{agenda && !agenda.quiet && agenda.notices.length > 0 ? " " + agenda.notices.length : ""}</a>
           </div>
@@ -170,8 +187,8 @@ export function DeskView({ api, data, openChat }: {
           {dates.slice(0, 4).map(renderDate)}
           {dates.length > 4 && <details><summary>另有 {dates.length - 4} 项</summary>{dates.slice(4).map(renderDate)}</details>}
         </section>
-        <section>
-          <div className="desk-head"><h2>课题近况</h2><div className="action-row"><a href="#projects/members/meeting">本周组会</a>
+        <section className="desk-block">
+          <div className="desk-head"><h2>课题近况</h2><div className="action-row">
             <a href="#projects">全部课题<ChevronRight size={15}/></a></div></div>
           {loading ? <p>正在读取课题…</p> : !projects.length && (issues.includes("课题") ? <p>课题暂不可用。</p> :
             <a className="btn subtle" href="#projects"><FilePenLine size={16}/>添加课题</a>)}
@@ -180,19 +197,18 @@ export function DeskView({ api, data, openChat }: {
             <time dateTime={p.updated_at}>{stamp(p.updated_at)}</time>
           </a>)}
         </section>
-        {!!agenda?.plan.some(p => !p.deferred) && <section>
+        {!!agenda?.plan.some(p => !p.deferred) && <section className="desk-block">
           <div className="desk-head"><h2>接下来</h2><a href="#autonomy">今日计划</a></div>
           {agenda.plan.filter(p => !p.deferred).slice(0, 3).map(p => <a className="recent" key={p.id}
             href={["#projects",p.project_id,"actions",p.id].join("/")}><MessageCircle size={15}/>{p.title}<small>{p.minutes} 分钟</small></a>)}
         </section>}
-      </aside>
-    </div>
   </div>;
 
   function renderDate({title,meta,date,href}: Entry) {
     return <a className="due" key={href} href={href}>
-      <time dateTime={date} className={date <= today ? "attention" : ""}>{stamp(date,now)}{date < today && <small>已过期</small>}</time>
+      <time dateTime={date} className={date < today ? "attention" : ""}>{stamp(date,now)}</time>
       <span className="task-text"><strong>{title}</strong><small>{meta}</small></span>
+      {date < today && <small>已逾期</small>}
     </a>;
   }
 }

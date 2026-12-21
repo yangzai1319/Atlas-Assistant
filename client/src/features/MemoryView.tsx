@@ -50,13 +50,15 @@ function Library({ api, coreDocs, facts, contacts, section, onRefreshAll }: Prop
   }
   const people = section === "contacts";
   const visible = results ?? facts;
-  return <section className="stack reading">
+  const term=query.trim().toLowerCase();
+  const matches=contacts.filter(c=>[c.display_name,...c.addresses,roles[c.relationship]].some(v=>v?.toLowerCase().includes(term)));
+  return <section className="stack reading library">
     {error && <p role="alert">{error}</p>}
     {status && <p role="status">{status}</p>}
     {section === "profile" ? <>
       <h1>个人偏好</h1>
-      <div className="action-row">{Object.entries(names).map(([key,label]) =>
-        <button key={key} className={doc === key ? "btn btn--primary" : "btn"} aria-pressed={doc === key}
+      <div className="action-row profile-choices">{Object.entries(names).map(([key,label]) =>
+        <button key={key} className="btn subtle" aria-pressed={doc === key}
           disabled={busy} onClick={() => { setDoc(key); setStatus(""); }}>{label}</button>)}</div>
       {!(doc in coreDocs) ? <p>个人偏好暂时无法读取。</p> : edits[doc] === undefined ? <>
         <article className="profile-doc">
@@ -77,8 +79,8 @@ function Library({ api, coreDocs, facts, contacts, section, onRefreshAll }: Prop
         </div>
       </>}
     </> : <>
-      <div className="action-row spread"><h1>{people ? "联系人" : "笔记"}</h1>
-        <button className="btn" onClick={() => { setAdding(!adding); setContact(undefined); setRemoving(""); }}>{adding ? "取消" : <><Plus size={16}/>{people ? "添加联系人" : "写笔记"}</>}</button></div>
+      <header className="action-row spread"><h1>{people ? "联系人" : "笔记"}</h1>
+        <button className="btn" onClick={() => { setAdding(!adding); setContact(undefined); setRemoving(""); }}>{adding ? "取消" : <><Plus size={16}/>{people ? "添加联系人" : "写笔记"}</>}</button></header>
       {adding && <form key={contact?.contact_id || "new"} className="stack" onSubmit={e => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
@@ -115,10 +117,13 @@ function Library({ api, coreDocs, facts, contacts, section, onRefreshAll }: Prop
         <div><button disabled={busy} className="btn btn--primary">保存</button></div>
       </form>}
       {people ? <>
-        {!contacts.length && <p className="quiet">还没有联系人。</p>}
-        {contacts.map(c => <article className="entry" key={c.contact_id}>
-          <div className="action-row"><h3>{c.display_name}</h3><small>{roles[c.relationship] || "联系人"}</small>
-            <a href={"#projects/members/" + c.contact_id}>查看相关课题</a>
+        <div className="library-search"><label><Search size={16}/><input className="input" type="search"
+          placeholder="姓名、邮箱或身份" aria-label="查找联系人" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+          <small>{matches.length} 人</small></div>
+        {!matches.length && <p className="quiet">{term?"没有匹配的联系人。":"还没有联系人。"}</p>}
+        {matches.map(c => <article className="entry contact-item" key={c.contact_id}>
+          <div className="action-row"><h3><a href={"#projects/members/" + c.contact_id} title="查看成员近况">{c.display_name}</a>
+            <small>{roles[c.relationship] || "联系人"}</small></h3>
             <button className="btn subtle" disabled={busy} aria-label={"编辑 "+c.display_name} onClick={()=>{
               setAdding(true); setContact(c); setRemoving(""); setStatus(""); window.scrollTo(0,0);
             }}><Pencil size={15}/>编辑</button>
@@ -131,7 +136,7 @@ function Library({ api, coreDocs, facts, contacts, section, onRefreshAll }: Prop
               await api.deleteContact(c.contact_id); setRemoving("");
             },"已删除联系人")}>确认删除</button>
           </div>}
-          <p>{c.addresses.join("、")}</p>{c.style_rules_md && <p>{c.style_rules_md}</p>}
+          <p className="address">{c.addresses.join("、")}</p>{c.style_rules_md && <p className="contact-note">{c.style_rules_md}</p>}
         </article>)}
       </> : <>
         <form className="action-row" onSubmit={e => {
@@ -142,7 +147,7 @@ function Library({ api, coreDocs, facts, contacts, section, onRefreshAll }: Prop
           <button className="btn" disabled={busy}><Search size={15}/>搜索</button>
         </form>
         {!visible.length && <p className="quiet">{results ? "没有匹配的笔记。" : "还没有笔记。"}</p>}
-        {visible.map(f => <article className="entry" key={f.fact_id}>
+        {visible.map(f => <article className="entry note-entry" key={f.fact_id}>
           <div className="action-row spread"><h3>{f.title}</h3>
             {removing === f.fact_id ? <div className="action-row">
               <button className="btn" onClick={() => setRemoving("")}>取消</button>

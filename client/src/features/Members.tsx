@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronRight, Printer } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronRight, Printer, Search } from "lucide-react";
 import type { AtlasApi } from "../lib/api";
 import type { MemberSummary } from "../lib/types";
 import { problem, stamp } from "../lib/display";
@@ -24,7 +24,7 @@ function signals(row?:MemberSummary) {
     row.blockers.length && row.blockers.length+" 个卡点",
     row.overdue && row.overdue+" 项逾期",
     row.pending && row.pending+" 份周报待核对",
-    row.quiet && row.quiet_days+" 天未更新",
+    row.quiet && (row.quiet_days == null ? "久未更新" : row.quiet_days+" 天未更新"),
     row.due.some(c=>c.overdue && c.update?.possible_delivery) && "可能已交，核对材料",
   ].filter((s):s is string=>!!s);
 }
@@ -35,11 +35,11 @@ function talkingPoint(row:MemberSummary, focus:number) {
     row.progress && "进展 · "+row.progress.summary,
     blocker && "卡点 · "+(blocker.prerequisite || blocker.title),
     due && (due.update?.possible_delivery?"核对是否已交":due.overdue?"逾期":"到期")+" · "+due.due_date+" "+due.title,
-    row.pending>0 && "待核对 · "+row.reports.find(r=>r.state==="pending")?.filename,
-    row.quiet && row.quiet_days+" 天未更新 · 了解进展和所需支持",
+    row.pending>0 && "待核对 · "+(row.reports.find(r=>r.state==="pending")?.filename || "周报"),
+    row.quiet && (row.quiet_days == null ? "久未更新" : row.quiet_days+" 天未更新")+" · 了解进展和所需支持",
   ];
   const text=(focus>0 && topics[focus]) || topics.slice(1).find(Boolean) || topics[0] ||
-    "周报 · "+row.reports[0].filename;
+    (row.reports[0] ? "周报 · "+row.reports[0].filename : "了解进展和所需支持");
   return text.length>46?text.slice(0,45)+"…":text;
 }
 
@@ -75,32 +75,35 @@ export function Members({api,workspace,view}:Props) {
     !contacts.some(c=>c.display_name===n));
   const retryButton=error && <p role="alert">{error} <button className="btn" onClick={()=>setRetry(v=>v+1)}>重试</button></p>;
   const visible=members.filter(({row})=>row && agendaFilters[focus].test(row));
-  if (meeting) return <section className="meeting" data-outline={outline}>
-    <div className="action-row spread meeting-controls">
-      <a href="#projects/members" className="member-back"><ArrowLeft size={15}/>全部成员</a>
-      <div className="action-row">
+  if (meeting) return <section className="reading meeting" data-outline={outline}>
+    <header className="member-heading">
+      <h1>本周组会</h1>
+      <div className="action-row meeting-controls">
         <label className="print-option"><input type="checkbox" checked={outline} onChange={e=>setOutline(e.target.checked)}/>只印提纲</label>
-        <button className="btn subtle" disabled={!visible.length} onClick={()=>window.print()}><Printer size={16}/>打印</button>
+        <button className="btn subtle" disabled={!visible.length} onClick={()=>window.print()}>
+          <Printer size={16} aria-hidden/>{outline ? "打印提纲" : "打印全文"}
+        </button>
       </div>
-    </div>
-    <header className="brief-header">
-      <div><h1>本周组会</h1>{overview && <small>{overview.since} 至 {overview.today} · {members.length} 位同学</small>}</div>
-      <span className="quiet">含未来 7 天到期的承诺</span>
     </header>
+    {overview && <p className="member-meta">
+      <span><time dateTime={overview.since}>{overview.since}</time> 至 <time dateTime={overview.today}>{overview.today}</time></span>
+      <span>含未来 7 天到期的承诺</span>
+    </p>}
     {retryButton}
     {!overview && !error && <p role="status">正在汇总近况…</p>}
     {overview && !members.length && <p className="quiet">近七天没有需要带到组会的记录。</p>}
     {overview && !!members.length && <>
-      <div className="agenda-filters" role="group" aria-label="按近况筛选">
+      <div className="agenda-filters meeting-controls" role="group" aria-label="按近况筛选">
         {agendaFilters.map(({name,short,test},i)=>{
           const count=members.filter(({row})=>row && test(row)).length;
           return <button key={name} aria-label={name+" "+count} aria-pressed={focus===i} disabled={!count}
-            onClick={()=>setFocus(i)}><span>{name}</span><span>{short}</span> {count}</button>;
+            onClick={()=>setFocus(i)}><span>{name}</span><span>{short}</span> <small>{count}</small></button>;
         })}
       </div>
+      <p className="meeting-scope">{agendaFilters[focus].name} · {visible.length} 位同学 · {outline ? "组会提纲" : "完整记录"}</p>
       {!visible.length && <p className="quiet">这组记录已处理完。<button className="btn subtle" onClick={()=>setFocus(0)}>查看全部</button></p>}
       {outline && <table className="meeting-outline">
-        <thead><tr><th>成员</th><th>本次先看 · 每人摘一项</th><th>决定与下周安排</th></tr></thead>
+        <thead><tr><th scope="col">成员</th><th scope="col">本次先看 · 每人摘一项</th><th scope="col">决定与下周安排</th></tr></thead>
         <tbody>{visible.map(({c,row,email})=>row && <tr key={c.contact_id}>
           <td><strong>{c.display_name}</strong><small>{email || row.projects.map(p=>p.name).join("、")}</small></td>
           <td>{talkingPoint(row,focus)}</td><td/>
@@ -113,21 +116,37 @@ export function Members({api,workspace,view}:Props) {
     </>}
   </section>;
   return <section className="reading roster">
-    <div className="action-row spread"><h1>成员</h1><a href="#projects">按课题查看</a>
-      <a className="btn btn--primary" href="#projects/members/meeting">本周组会</a></div>
-    <div className="action-row roster-search">
-      <input className="input" aria-label="搜索成员" placeholder="姓名、邮箱或课题" type="search" value={query} onChange={e=>setQuery(e.target.value)}/>
-      <a href="#memory/contacts">管理联系人</a>
-    </div>
+    <header className="member-heading">
+      <h1>成员</h1><a className="btn subtle" href="#memory/contacts">管理联系人</a>
+    </header>
+    <label className="roster-search">
+      <Search size={16} aria-hidden/>
+      <input className="input" aria-label="搜索成员" placeholder="搜索姓名、邮箱或课题" type="search" value={query} onChange={e=>setQuery(e.target.value)}/>
+    </label>
     {retryButton}
-    {!members.length && !missing.length && <p className="quiet">没有匹配的成员。</p>}
-    {members.map(({c,names,alerts,row,email})=><a className="member-link" key={c.contact_id} href={memberLink(c.contact_id)}>
-      <span><strong>{c.display_name}</strong><small>{[names.join("、"),email].filter(Boolean).join(" · ") || c.addresses[0] || "查看会前底稿"}</small></span>
-      <span className="member-signals">{alerts.join(" · ") || (row?.reports.length ? "收到新周报" : "")}</span>
-      <ChevronRight size={16}/></a>)}
-    {missing.map(n=><article key={n} className="entry"><h2>{n}</h2>
-      {projects.filter(p=>p.owner===n).map(p=><a key={p.project_id} href={"#projects/"+p.project_id}>{p.name}</a>)}
-      <a href="#memory/contacts">补充联系人</a></article>)}
+    {!overview && !error && <p className="quiet" role="status">正在读取成员近况…</p>}
+    {(overview || error) && !members.length && !missing.length && <p role="status" className="member-empty">
+      {search ? <>没有匹配的成员。<button className="btn subtle" onClick={()=>setQuery("")}>清除搜索</button></>
+        : <>还没有成员。<a href="#memory/contacts">添加联系人</a></>}
+    </p>}
+    {!!members.length && <ul className="member-list">
+      {members.map(({c,names,alerts,row,email})=>{
+        const status=alerts.join(" · ") || (row?.reports.length ? "收到新周报" : "");
+        return <li key={c.contact_id}><a className="member-link" href={memberLink(c.contact_id)}>
+          <span><strong>{c.display_name}</strong>
+            <small>{[names.join("、"),email].filter(Boolean).join(" · ") || c.addresses[0] || "查看会前底稿"}</small></span>
+          {status && <span className="member-signals">{status}</span>}
+          <ChevronRight size={16} aria-hidden/>
+        </a></li>;
+      })}
+    </ul>}
+    {!!missing.length && <section className="roster-missing">
+      <h2>尚未关联的负责人</h2>
+      {missing.map(n=><article key={n} className="entry">
+        <div className="member-heading"><h3>{n}</h3><a href="#memory/contacts">补充联系人</a></div>
+        {projects.filter(p=>p.owner===n).map(p=><a key={p.project_id} href={"#projects/"+p.project_id}>{p.name}</a>)}
+      </article>)}
+    </section>}
   </section>;
 }
 
@@ -138,12 +157,19 @@ function MeetingRow({api,row,name,email,alerts,next,refresh}:{
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [saved,setSaved]=useState("");
+  const opener=useRef<HTMLButtonElement | null>(null);
+  const savedLink=useRef<HTMLAnchorElement | null>(null);
+  useEffect(()=>{ if (saved) savedLink.current?.focus(); },[saved]);
   const decision=mode==="decision";
   const progress=row.progress;
   const question=row.questions[0];
   const previous=row.projects.find(p=>p.decision && p.project_id===question?.project_id) ??
     row.projects.filter(p=>p.decision).sort((a,b)=>b.decision!.updated_at.localeCompare(a.decision!.updated_at))[0];
-  function start(value:typeof mode){setMode(value);setError("");setSaved("");}
+  function start(value:typeof mode, trigger?:HTMLButtonElement) {
+    if (trigger) opener.current=trigger;
+    else opener.current?.focus();
+    setMode(value);setError("");setSaved("");
+  }
   async function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || !mode) return;
@@ -168,8 +194,9 @@ function MeetingRow({api,row,name,email,alerts,next,refresh}:{
   }
   return <article className="meeting-row">
     <header><h2><a href={memberLink(row.contact_id)}>{name}</a></h2>
-      {email && <small>{email}</small>}<small>{row.projects.map(p=>p.name).join("、")}</small>
-      <span className="member-signals">{alerts.join(" · ")}</span>
+      {email && <small>{email}</small>}
+      {!!row.projects.length && <small>{row.projects.map(p=>p.name).join("、")}</small>}
+      {!!alerts.length && <span className="member-signals">{alerts.join(" · ")}</span>}
     </header>
     <div className="meeting-notes">
       {row.blockers.map(b=><p key={b.id}><b>卡点</b>{b.prerequisite || b.title}{" "}
@@ -179,19 +206,22 @@ function MeetingRow({api,row,name,email,alerts,next,refresh}:{
         <a href={"#autonomy/commitments/"+c.id}>{c.title}</a> · {c.due_date}{" "}
         {c.update && <a href={c.update.href}>{c.update.possible_delivery?"可能已交，核对材料":"查看进展"}</a>}</p>)}
       {progress && <p><b>进展</b>{progress.summary} <a className="meeting-ref" href={reportLink(progress.report_id,progress.id)}>第 {progress.page} 页</a></p>}
-      {row.reports.map(r=><a className="meeting-paper" key={r.id} href={"#reports/"+r.id}>
-        {r.state==="pending"?"待核对":"已核对"} · {r.filename} · {stamp(r.created_at)}</a>)}
       {previous?.decision && <p><b>上次决定</b><a href={"#projects/"+previous.project_id+"/decisions/"+previous.decision.id}>
         {row.projects.length>1 && previous.name+" · "}{previous.decision.outcome}</a></p>}
       {question && <p><b>追问</b><a href={question.href}>{question.text}</a></p>}
+      {!!row.reports.length && <div className="meeting-sources">
+        {row.reports.map(r=><a className="meeting-paper" key={r.id} href={"#reports/"+r.id}>
+          <span>{r.state==="pending"?"待核对":"已核对"} · {r.filename}</span>
+          <time dateTime={r.created_at}>{stamp(r.created_at)}</time></a>)}
+      </div>}
       <div className="action-row meeting-controls">
         {row.projects.length ? <>
-          <button className="btn subtle" disabled={busy} aria-pressed={decision} onClick={()=>start("decision")}>记下决定</button>
-          <button className="btn subtle" disabled={busy} aria-pressed={mode==="promise"} onClick={()=>start("promise")}>下周承诺</button>
+          <button className="btn subtle" disabled={busy} aria-pressed={decision} onClick={e=>start("decision",e.currentTarget)}>记下决定</button>
+          <button className="btn subtle" disabled={busy} aria-pressed={mode==="promise"} onClick={e=>start("promise",e.currentTarget)}>下周承诺</button>
         </> : <a href={memberLink(row.contact_id)}>先关联课题</a>}
-        {saved && <a role="status" href={saved}>已记录，查看详情</a>}
+        {saved && <span role="status"><a ref={savedLink} href={saved}>已记录，查看详情</a></span>}
       </div>
-      {mode && <form className="meeting-record stack" key={mode} onSubmit={submit}>
+      {mode && <form className="meeting-record stack" aria-label={name+(decision?"的组会决定":"的下周承诺")} key={mode} onSubmit={submit}>
         <label className="field-group">课题<select className="select" name="project" required
           defaultValue={row.projects.length===1 ? row.projects[0].project_id : ""} disabled={busy}>
           <option value="">选择课题</option>{row.projects.map(p=><option value={p.project_id} key={p.project_id}>{p.name}</option>)}
@@ -201,7 +231,7 @@ function MeetingRow({api,row,name,email,alerts,next,refresh}:{
         {decision ? <label className="field-group">理由<input className="input" name="reason" maxLength={2000} disabled={busy} required/></label>
           : <label className="field-group">截止日期<input className="input" name="due" type="date" defaultValue={next} disabled={busy} required/></label>}
         {error && <p role="alert">{error}</p>}
-        <div className="action-row"><button disabled={busy} className="btn btn--primary">{decision?"确认决定":"登记承诺"}</button>
+        <div className="action-row"><button disabled={busy} className="btn btn--primary">{busy?"正在保存…":decision?"确认决定":"登记承诺"}</button>
           <button disabled={busy} className="btn subtle" type="button" onClick={()=>start("")}>取消</button></div>
       </form>}
     </div>

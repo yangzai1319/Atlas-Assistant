@@ -73,22 +73,24 @@ export function AutonomySettings({ data, projectId, run }: { data: Dashboard; pr
         minutes: Number(f.get("minutes")), offset: scheduleOffset(f), compute_available: f.has("compute"),
       } }, "已保存日程，今日计划已更新");
     }}>
-      <h2>让 Atlas 提前准备</h2>
+      <h2>自动整理与跟进</h2>
       <div className="auto-fields">
-        <label className="field-group"><span className="field-label">学生几天没更新时提醒我</span>
+        <label className="field-group"><span className="field-label">学生未更新多少天后提醒</span>
           <input className="input" required type="number" min={0} max={90} name="silence_days" defaultValue={s.silence_days}/>
           <small>假期填 0，暂停静默提醒。</small>
         </label>
-        <label className="field-group"><span className="field-label">每天在案头显示的普通建议</span>
+        <label className="field-group"><span className="field-label">案头每天显示的建议数</span>
           <select className="select" name="desk_limit" defaultValue={s.desk_limit}>
             {[0,1,2,3].map(n=><option key={n} value={n}>{n?n+" 条":"不显示"}</option>)}
           </select>
           <small>来信、紧急事项和授权请求照常显示。</small>
         </label>
       </div>
+      <div className="checks">
       <Check name="auto_reports" label="收到周报 PDF 时，提取进展、承诺和卡点供我核对" checked={s.auto_reports}/>
       <Check name="auto_followup" label="遇到逾期、卡点或长时间没更新，提前备好跟进稿" checked={s.auto_followup}/>
       <Check name="auto_compare" label="把新收录的论文或实验数据与课题决定、基线对照" checked={s.auto_compare}/>
+      </div>
       <p className="project-note">{!data.model_available && "对照将在启用模型后生效。"}跟进稿只供核对，决定和原始资料保持原样。</p>
       <h2>提醒时间</h2>
       <div className="auto-fields auto-zone">

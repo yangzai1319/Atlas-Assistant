@@ -10,6 +10,7 @@ import { ProjectEditor, type Edit } from "./ProjectEditor";
 import { Members } from "./Members";
 import { MemberBrief } from "./MemberBrief";
 import "../styles/projects.css";
+import "../styles/research.css";
 
 const labels = { overview: "概览", decisions: "决定", actions: "行动", milestones: "节点", evidence: "资料与证据" };
 type View = keyof typeof labels;
@@ -22,8 +23,8 @@ interface Props {
 }
 
 function Add({ section, edit }: { section: Edit["section"]; edit: Editor }) {
-  return <button className="btn" onClick={() => edit({ section })}>
-    <Plus size={16}/>添加{section === "project" ? "课题" : labels[section]}
+  return <button className="btn subtle" onClick={() => edit({ section })}>
+    <Plus aria-hidden size={16}/>添加{section === "project" ? "课题" : labels[section]}
   </button>;
 }
 
@@ -61,11 +62,16 @@ function Records({ data, section, edit, props }: { data: ProjectDetail; section:
   function row(id: string, title: string, state: string, rank: number, content: ReactNode, value?: Edit, evidenceId?: string | null) {
     const source = evidence.get(evidenceId || "");
     rows.push({id,rank,node:<article className="project-row" aria-current={id === itemId || undefined} key={id}>
-      <div className="project-row-head"><h3>{title}</h3><span className="project-status">{state}</span>
-        {value && <button className="btn subtle" onClick={() => edit(value)} aria-label={"编辑" + title}><Pencil size={14}/>编辑</button>}
+      <div className="project-row-head"><h3>{title}</h3>
+        <div className="action-row"><span className="project-status">{state}</span>
+          {value && <button className="btn subtle" onClick={() => edit(value)} aria-label={"编辑" + title}><Pencil aria-hidden size={14}/>编辑</button>}
+        </div>
       </div>
       {content}
-      {source && <><p>{source.summary}（{confidenceNames[source.confidence]}）</p><EvidenceInfo item={source} props={props}/></>}
+      {source && <div className="research-citation">
+        <small>引用证据 · {confidenceNames[source.confidence]}</small><p>{source.summary}</p>
+        <EvidenceInfo item={source} props={props}/>
+      </div>}
     </article>});
   }
   if (section === "milestones") for (const m of [...data.milestones].sort((a,b) => (a.due_date || "9999").localeCompare(b.due_date || "9999"))) {
@@ -76,9 +82,10 @@ function Records({ data, section, edit, props }: { data: ProjectDetail; section:
     </div>,{section,record:m});
   }
   if (section === "decisions") for (const d of data.decisions) {
-    row(d.id,d.title,decisionStates[d.status],Number(d.status === "decided"),<>
-      {d.outcome && <p>{d.outcome}</p>}{d.rationale && <p>{d.rationale}</p>}
-    </>,{section,record:d},d.evidence_id);
+    row(d.id,d.title,decisionStates[d.status],Number(d.status === "decided"),(d.outcome || d.rationale) && <dl>
+      {d.outcome && <><dt>结论</dt><dd>{d.outcome}</dd></>}
+      {d.rationale && <><dt>理由</dt><dd>{d.rationale}</dd></>}
+    </dl>,{section,record:d},d.evidence_id);
   }
   if (section === "actions") for (const a of data.actions) {
     row(a.id,a.title,actionStates[a.status],Number(a.status === "done"),<dl>
@@ -91,13 +98,12 @@ function Records({ data, section, edit, props }: { data: ProjectDetail; section:
   if (section === "evidence") for (const e of data.evidence) {
     row(e.id,e.summary,confidenceNames[e.confidence],0,<EvidenceInfo item={e} props={props}/>);
   }
-  return <>
-    <div className="project-toolbar"><h2>{labels[section]}</h2><Add section={section} edit={edit}/></div>
+  return <section className="research-records" aria-label={labels[section]}>
+    <div className="project-toolbar"><h2>{rows.length ? "共 " + rows.length + " 条记录" : "暂无记录"}</h2><Add section={section} edit={edit}/></div>
     {error && <p role="alert">{error}</p>}
     {itemId && !rows.some(r => r.id === itemId) && <p role="alert">这条记录暂时找不到。</p>}
-    {!rows.length && <p className="quiet">暂无记录。</p>}
     {rows.sort((a,b) => focus(a.id)-focus(b.id) || a.rank-b.rank).map(r => r.node)}
-  </>;
+  </section>;
 }
 
 function Overview({data,props,edit}: {data:ProjectDetail;props:Props;edit:Editor}) {
@@ -110,7 +116,7 @@ function Overview({data,props,edit}: {data:ProjectDetail;props:Props;edit:Editor
   const pending = decisions.filter(d => d.status === "pending");
   const open = actions.filter(a => a.status !== "done");
   const next = milestones.filter(m => m.status === "pending").sort((a,b) => (a.due_date || "9999").localeCompare(b.due_date || "9999"))[0];
-  return <div className="project-overview">
+  return <div className="research-overview">
     <section>
       <h2>接下来</h2>
       {pending.map(d => <button className="work-item" key={d.id} onClick={() => edit({section:"decisions", record:d})}>
@@ -125,20 +131,22 @@ function Overview({data,props,edit}: {data:ProjectDetail;props:Props;edit:Editor
         <span>节点</span><strong>{next.title}</strong><ChevronRight size={15}/>
         {next.due_date && <small>{stamp(next.due_date)}到期</small>}</a>}
       {!pending.length && !open.length && !next && <p className="quiet">暂无待办。</p>}
-      <div className="project-toolbar"><h2>资料与讨论</h2><a href={link(p.project_id,"evidence")}>全部资料</a></div>
+    </section>
+    <section>
+      <div className="research-heading"><h2>资料与讨论</h2><a href={link(p.project_id,"evidence")}>全部资料</a></div>
       {reports.map(r=><a className="topic" key={r.id} href={"#reports/"+r.id}>待核对 · {r.person} · {r.filename}</a>)}
       {topics.map(l => <a key={l.lane_id} className="action-row topic" href={"#chat/" + l.lane_id}>
         <MessageCircle size={15}/>{l.title}<time dateTime={l.updated_at}>{stamp(l.updated_at)}</time></a>)}
       {mail.map(d => <a key={d.draft_id} className="topic" href={"#inbox/" + d.draft_id}>{draftStates[d.state]} / {d.subject}</a>)}
       {notes.map(e => <article className="entry" key={e.id}><p>{e.summary}</p><small>{confidenceNames[e.confidence]}</small>
         <EvidenceInfo item={e} props={props}/></article>)}
-      {!reports.length && !notes.length && !topics.length && <p className="quiet">暂无资料或讨论。</p>}
+      {!reports.length && !notes.length && !topics.length && !mail.length && <p className="quiet">暂无资料或讨论。</p>}
     </section>
-    <aside className="project-history">
+    {(data.digest || changes.length > 0) && <section className="research-history">
       <h2>最近进展</h2>
       {data.digest && <details><summary>上次汇总</summary><p>{data.digest.summary}</p><time>{stamp(data.digest.created_at)}</time></details>}
-      {changes.map(c => <div key={c.seq} className="entry"><time dateTime={c.created_at}>{stamp(c.created_at)}</time><p>{changeText(c.label)}</p></div>)}
-    </aside>
+      <ol>{changes.map(c => <li key={c.seq}><time dateTime={c.created_at}>{stamp(c.created_at)}</time><p>{changeText(c.label)}</p></li>)}</ol>
+    </section>}
   </div>;
 }
 
@@ -166,6 +174,7 @@ function Projects(props: Props) {
     if (active) setPicked(active);
   }, [active]);
   const p = data?.project.project_id === active ? data?.project : undefined;
+  const owners = workspace.contacts.filter(c => c.display_name === p?.owner);
   useEffect(() => {
     let live = true;
     setError("");
@@ -181,16 +190,16 @@ function Projects(props: Props) {
     void refresh();
   };
   if (workspace.issues.includes("课题")) return null;
-  return <div className="seam-grid seam-grid--two projects">
-    <aside className="pane pane--deep">
-      <div className="pane-head"><h2>课题</h2><a href="#projects/members">按成员查看</a></div>
-      <div className="search-project">
-        <label><Search size={15}/><input type="search" aria-label="搜索课题" placeholder="课题或负责人" className="input" value={query} onChange={e => setQuery(e.target.value)}/></label>
+  return <div className="seam-grid seam-grid--two projects research">
+    <aside className="pane research-index" aria-label="课题列表">
+      <div className="research-heading"><h2>课题</h2><Add section="project" edit={setEdit}/></div>
+      {!!projects.length && <div className="research-filters">
+        <label><Search size={16} aria-hidden/><input type="search" aria-label="搜索课题" placeholder="课题或负责人" className="input" value={query} onChange={e => setQuery(e.target.value)}/></label>
         <select aria-label="课题状态" className="select" value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="">全部状态</option>
           {Object.entries(projectStates).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-      </div>
+      </div>}
       <div id="project-index" className="pane-list project-index" data-expanded={expanded}>
         {rows.map((r) => <a className="list-row" key={r.project_id} href={link(r.project_id)} onClick={() => setExpanded(false)} aria-current={active === r.project_id}>
           <strong className="list-row-title">{r.name}</strong>
@@ -199,27 +208,31 @@ function Projects(props: Props) {
             {r.pending_count > 0 && <span>{r.pending_count} 项待决定</span>}
             {r.blocked_count > 0 && <span className="attention">{r.blocked_count} 项受阻</span>}
           </span></a>)}
-        {!rows.length && !!projects.length && <p className="quiet">没有匹配的课题。</p>}
+        {!rows.length && !!projects.length && <button className="btn subtle" onClick={() => {setQuery("");setFilter("");}}>清除筛选</button>}
       </div>
       {rows.length > 4 && <button className="btn subtle list-toggle" aria-controls="project-index" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>{expanded ? "收起课题" : "查看全部 " + rows.length + " 个课题"}</button>}
-      <Add section="project" edit={setEdit}/>
     </aside>
     <section className="pane project-detail">
       {error ? <div role="alert">{error}<button className="btn" onClick={() => void refresh()}>重试</button></div> :
-        !active ? <p className="state-panel">{projects.length ? "请选择课题。" : "还没有课题。"}</p> :
+        !active ? <div className="research-empty" role="status">
+          <h1>{projects.length ? "没有匹配的课题" : "还没有课题"}</h1>
+          <p>{projects.length ? "换个关键词或调整课题状态。" : "添加课题后，可以在这里记录目标、决定和下一步行动。"}</p>
+        </div> :
         !p || !data ? <p role="status">正在读取课题…</p> : <>
         <header className="project-header">
           <div className="project-row-head"><h1>{p.name}</h1>
-            <button className="btn icon" onClick={() => setEdit({section:"project",record:p})} aria-label="编辑课题"><Pencil size={16}/></button>
-            <button className="btn btn--primary" onClick={() => openChat("",p.project_id)}><MessageCircle size={16}/>发起讨论</button>
+            <div className="action-row">
+              <button className="btn icon" onClick={() => setEdit({section:"project",record:p})} aria-label="编辑课题" title="编辑课题"><Pencil size={16}/></button>
+              <button className="btn subtle" onClick={() => openChat("",p.project_id)}><MessageCircle size={16}/>发起讨论</button>
+            </div>
           </div>
-          <p>{p.goal}</p>
           <div className="project-meta"><span>{projectStates[p.status]}</span>
-            {workspace.contacts.filter(c=>c.display_name===p.owner).length===1
-              ? <a href={"#projects/members/"+workspace.contacts.find(c=>c.display_name===p.owner)!.contact_id}>负责人 {p.owner}</a>
+            {owners.length===1
+              ? <a href={"#projects/members/"+owners[0].contact_id}>负责人 {p.owner}</a>
               : <span>负责人 {p.owner}</span>}
-            <time dateTime={p.updated_at}>{stamp(p.updated_at)}更新</time><a href={"#autonomy/settings/" + p.project_id}>提醒设置</a></div>
+            <time dateTime={p.updated_at}>{stamp(p.updated_at)} 更新</time><a href={"#autonomy/settings/" + p.project_id}>提醒设置</a></div>
+          <p>{p.goal}</p>
         </header>
         <nav className="project-tabs" aria-label="课题详情">
           {views.map(key => <a key={key} href={link(p.project_id,key)} aria-current={current === key ? "page" : undefined}>{labels[key]}</a>)}

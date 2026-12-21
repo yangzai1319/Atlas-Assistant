@@ -1,7 +1,7 @@
 /* Atlas | App screen | Research topics and people */
 .projects { min-width: 0; }
 .projects .list-row:hover { text-decoration: none; }
-.project-status { color: var(--color-accent); font-weight: 500; }
+.project-status { color: var(--color-muted); font-weight: 500; }
 .project-detail { container-type: inline-size; }
 .project-header { display: grid; gap: var(--space-sm); }
 .project-header p, .project-row p { white-space: pre-wrap; color: var(--color-ink-2); }
@@ -21,7 +21,7 @@
 .project-meta a { margin-inline-start: auto; }
 .project-tabs {
   margin: 18px 0 0;
-  gap: var(--space-lg);
+  gap: 20px;
   border-bottom: var(--rule-hair) solid var(--color-rule-2);
 }
 .project-tabs a {
@@ -34,7 +34,7 @@
   border-bottom: 2px solid transparent;
 }
 .project-tabs a span { font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.project-tabs a[aria-current] { color: var(--color-accent); border-color: currentColor; }
+.project-tabs a[aria-current] { color: var(--color-ink); font-weight: 600; border-color: currentColor; }
 .project-tabs a:hover { color: var(--color-ink); text-decoration: none; }
 .project-overview {
   display: grid;
@@ -75,6 +75,7 @@
   padding: 0;
   border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
+  box-shadow:var(--popover);
 }
 .project-editor::backdrop { background: var(--overlay); }
 .project-fields {
@@ -111,7 +112,7 @@
 .topic { display: flex; gap: 8px; padding: 10px 0; }
 .search-project { display: grid; gap: 10px; padding-block: 15px; }
 .search-project label { position: relative; }
-.search-project svg { position: absolute; left: 12px; top: 14px; color: var(--color-muted); }
+.search-project svg { position: absolute; left: 12px; top: 10px; color: var(--color-muted); }
 .search-project .input { padding-left: 36px; }
 .project-index { margin-bottom: 12px; }
 .project-row dl { display: grid; grid-template-columns: auto minmax(0,1fr); margin: 0; gap: 6px 16px; }

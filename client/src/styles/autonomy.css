@@ -1,5 +1,29 @@
 /* Atlas | Reminders and daily plan */
-.seam-grid.autonomy { align-items: stretch; }
+.autonomy { max-width:var(--reading); margin-inline:auto; }
+.autonomy .project-header { gap:10px; }
+.autonomy .project-row-head { justify-content:space-between; gap:8px; }
+.autonomy .project-tabs { margin:18px 0 0; gap:24px; }
+.autonomy .project-tabs a { font-size:14px; min-height:42px; }
+.autonomy .auto-plan { border:0; padding:0; margin:0 0 24px; }
+.autonomy .auto-plan .auto-toggle { display:flex; justify-content:flex-start; gap:12px; background:var(--color-paper); border:0; min-height:40px; padding:8px 12px; }
+.autonomy .auto-toggle[aria-expanded=false]+#plan-list { display:none; }
+.autonomy .auto-toggle .num { margin-left:auto; color:var(--color-muted); }
+.autonomy #plan-list { padding:8px 16px; }
+.autonomy #plan-list .pane-head { justify-content:flex-end; font-size:13px; }
+.autonomy #plan-list h2 { display:none; }
+.auto-body form.auto-settings { gap:16px; }
+.auto-body form.auto-settings h2 { font-size:18px; }
+.auto-body form.auto-settings h2:not(:first-child) { padding-top:24px; border-top:1px solid var(--color-rule); }
+.auto-body .auto-fields .field-label { font-size:14px; color:var(--color-ink); }
+.auto-body .auto-fields { gap:16px; }
+.auto-body .checks { display:grid; gap:0; }
+.auto-body .auto-check { gap:12px; min-height:38px; }
+.auto-body .auto-check input { width:15px; height:15px; }
+.auto-body .auto-check+.auto-check { border-top:1px solid var(--color-rule); }
+.auto-body .checks .auto-check { min-height:44px; }
+.auto-body .auto-settings .project-note { line-height:1.6; }
+.auto-body .auto-settings .checks+.project-note { margin-top:-8px; }
+.auto-body .auto-settings .action-row:last-child { padding-top:4px; }
 .autonomy .project-row-head h1 { flex-basis: auto; }
 .autonomy .project-tabs a[aria-current] { font-weight: 600; }
 .auto-body {
@@ -27,11 +51,11 @@
 .auto-body .project-source summary { width: fit-content; }
 .auto-body .action-row .input { flex: 1 1 14rem; min-width: 0; }
 .auto-body :is(.select, .input) { max-width: 100%; }
-.btn.auto-toggle { display: none; }
+
 .auto-urgent { color: var(--color-bad); }
 .auto-feedback {
   position: sticky;
-  top: 78px;
+  top: var(--header-height);
   z-index: 1;
   display: flex;
   align-items: center;
@@ -105,7 +129,7 @@
 .auto-zone { grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
 .auto-zone .field-group { max-width: 23rem; }
 @media (max-width: 60rem) {
-  .auto-feedback { top: 64px; }
+
   .btn.auto-toggle {
     display: flex;
     gap: var(--space-xs);

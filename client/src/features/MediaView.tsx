@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Trash2, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, File, FileMusic, FileSpreadsheet, FileText, FileVideo, Image, Search, Trash2, Upload } from "lucide-react";
 import { AtlasHttpError, isTauriRuntime, type AtlasApi } from "../lib/api";
 import { fileKinds, parseStates, problem, stamp } from "../lib/display";
 import type { MediaAsset } from "../lib/types";
@@ -7,6 +7,12 @@ import type { ProjectRow } from "../lib/projects";
 import { RichContent } from "../components/RichContent";
 import { Collect } from "../components/Collect";
 import { Dialog } from "../components/Dialog";
+
+const fileIcons = {image:Image, video:FileVideo, audio:FileMusic, data:FileSpreadsheet, document:FileText, other:File};
+function FileIcon({kind}:{kind:MediaAsset["media_kind"]}) {
+  const Icon=fileIcons[kind] ?? File;
+  return <Icon size={18}/>;
+}
 
 interface Props {
   api: AtlasApi; assets: MediaAsset[]; projects: ProjectRow[]; assetId?: string;
@@ -92,8 +98,8 @@ export function MediaView({ api, assets, projects, assetId, onRefreshAll, onOpen
       await onRefreshAll();
     });
   }
-  return <section className="reading stack">
-    <div className="action-row spread"><h1>{inTrash ? "回收站" : "文件"}</h1>
+  return <section className="reading stack library">
+    <header className="action-row spread"><h1>{inTrash ? "回收站" : "文件"}</h1>
       {assetId ? <a href="#media">全部文件</a> : <div className="action-row">
         <button className="btn subtle" disabled={busy} onClick={() => {
           setTrash(!trash); setQuery(""); setFilter("all"); resetPage();
@@ -104,10 +110,10 @@ export function MediaView({ api, assets, projects, assetId, onRefreshAll, onOpen
         {!inTrash && <button className="btn btn--primary" disabled={busy} onClick={() => isTauriRuntime() ? void upload() : ref.current?.click()}>
           <Upload size={16}/>添加文件</button>}
       </div>}
-    </div>
-    {!assetId && <div className="action-row">
-      <input type="search" className="input" aria-label="搜索文件名或摘要" placeholder="搜索文件名或摘要" value={query}
-        maxLength={200} onChange={e => { setQuery(e.target.value); resetPage(); }}/>
+    </header>
+    {!assetId && <div className="library-search">
+      <label><Search size={16}/><input type="search" className="input" aria-label="搜索文件名或摘要" placeholder="搜索文件名或摘要" value={query}
+        maxLength={200} onChange={e => { setQuery(e.target.value); resetPage(); }}/></label>
       <select className="select" value={filter} onChange={e => { setFilter(e.target.value); resetPage(); }} aria-label="文件类型">
         <option value="all">全部类型</option>
         {Object.entries(fileKinds).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
@@ -130,15 +136,22 @@ export function MediaView({ api, assets, projects, assetId, onRefreshAll, onOpen
     {!visible.length && !error && !searchError && <p className="quiet" role="status">{assetId ? "正在打开文件…" :
       remote && !results ? "正在读取文件…" : query.trim() || filter !== "all" ? "没有匹配的文件。" :
       inTrash ? "回收站是空的。" : "还没有文件。"}</p>}
+    <div className="file-list">
     {visible.map(a => inTrash ? <article key={a.asset_id} className="entry">
       <h3>{a.filename}</h3>
       <div className="action-row"><small>{fileKinds[a.media_kind]}</small>
         <small>{Math.max(1,Math.round(a.size_bytes / 1024))} KB</small>
         <button className="btn" disabled={busy} onClick={() => move(a, true)}>恢复文件</button></div>
-    </article> : <article key={a.asset_id} className="entry">
-      <h3>{a.filename}</h3>
-      <div className="action-row"><small>{fileKinds[a.media_kind]}</small><small>{parseStates[a.parse_status]}</small>
-        <small>{Math.max(1,Math.round(a.size_bytes / 1024))} KB</small><time dateTime={a.created_at}>{stamp(a.created_at)}</time></div>
+    </article> : <details key={(assetId?"detail-":"row-")+a.asset_id} className="file-record" open={!!assetId}>
+      <summary>
+        <FileIcon kind={a.media_kind}/>
+        <span className="file-identity"><strong>{a.filename}</strong>
+          <small>{fileKinds[a.media_kind]} · {Math.max(1,Math.round(a.size_bytes / 1024))} KB · {parseStates[a.parse_status]}</small>
+        </span>
+        <time dateTime={a.created_at}>{stamp(a.created_at)}</time>
+        <ChevronRight className="file-closed" size={15}/><ChevronDown className="file-open" size={15}/>
+      </summary>
+      <div className="file-detail">
       {a.media_kind === "image" && <button className="image-open" onClick={() => onOpenLightbox(a)}>
         <img loading="lazy" src={api.mediaStreamUrl(a.asset_id,false)} alt={a.filename}/></button>}
       {a.media_kind === "video" && <video className="media-video" controls playsInline poster={api.mediaPosterUrl(a.asset_id)} src={api.mediaStreamUrl(a.asset_id)}/>}
@@ -157,10 +170,11 @@ export function MediaView({ api, assets, projects, assetId, onRefreshAll, onOpen
             window.location.hash = "reports/" + id;
           })}>核对周报</button>}
         <Collect api={api} projects={projects} kind="media" id={a.asset_id} text={a.l1_summary || a.filename} onSaved={() => void onRefreshAll()}/>
-        <button className="btn btn--danger" disabled={busy} onClick={() => { setRemoving(a); setError(""); setNotice(""); }}>
+        <button className="btn subtle btn--danger" disabled={busy} onClick={() => { setRemoving(a); setError(""); setNotice(""); }}>
           <Trash2 size={15}/>删除</button>
       </div>
-    </article>)}
+    </div></details>)}
+    </div>
     {remote && results && (offset > 0 || results.more) && <div className="action-row spread">
       <button className="btn" disabled={busy || !offset} onClick={() => resetPage(offset - 50)}>上一页</button>
       <span className="quiet">第 {offset / 50 + 1} 页</span>
