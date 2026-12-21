@@ -17,6 +17,7 @@
 ```bash
 cd server
 uv venv && uv pip install -e ".[dev]"
+source .venv/bin/activate
 pytest -v
 # 启动本地开发网关（默认 Mock Harness，设置 ATLAS_HARNESS_MODE=codex 接入真实 codex app-server）
 uvicorn app.main:app --host 127.0.0.1 --port 8787 --reload
@@ -36,3 +37,9 @@ pnpm tauri android dev
 ## Linux 16c32g 服务器部署
 
 参见 `deploy/` 下的 `systemd` 单元、`codex-config.example.toml`、`caddy/Caddyfile.example` 与 `docs/ARCHITECTURE.md`。
+
+## 工作区入口
+
+- [工作区导航](docs/WORKSPACE.md) 记录目录地图、Windows 开发命令和验证矩阵。
+- [个人 Agent 远景](docs/AGENT-VISION.md) 记录长期产品方向和分阶段路线。
+- [协作约定](AGENTS.md) 记录安全边界、上下文隔离和变更必检项。

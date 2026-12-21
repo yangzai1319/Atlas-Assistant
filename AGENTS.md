@@ -7,3 +7,5 @@
 5. **变更验证**：
    - 服务端 Python 改动需运行 `pytest -v` 与 `python -m compileall app mcp_servers`。
    - 客户端改动需运行 `pnpm typecheck`、`pnpm build` 及 `cargo check --manifest-path src-tauri/Cargo.toml`。
+
+@RTK.md
