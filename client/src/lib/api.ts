@@ -47,13 +47,13 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-export class AtlasHttpError extends Error {
+export class SunHttpError extends Error {
   constructor(readonly status: number, readonly response: string) {
     super(`HTTP ${status}: ${response}`);
   }
 }
 
-export class AtlasApi {
+export class SunApi {
   constructor(public config: ServerConfig) {}
 
   private base(): string {
@@ -77,7 +77,7 @@ export class AtlasApi {
     });
     if (!resp.ok) {
       const text = await resp.text();
-      throw new AtlasHttpError(resp.status, text || resp.statusText);
+      throw new SunHttpError(resp.status, text || resp.statusText);
     }
     return (await resp.json()) as T;
   }

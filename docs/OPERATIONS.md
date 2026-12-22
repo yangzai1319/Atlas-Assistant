@@ -1,4 +1,4 @@
-# Atlas Assistant 运维与部署手册（Linux 16c / 32GB + 域名 + Magpie）
+# Sun Assistant 运维与部署手册（Linux 16c / 32GB + 域名 + Magpie）
 
 本手册面向后续将仿真空闲出来的 **16c / 32GB RAM Linux 服务器**作为 24H 个人科研助手宿主机，同时配套 Tauri 2 多端原生客户端使用。
 

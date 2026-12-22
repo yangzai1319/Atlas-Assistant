@@ -32,7 +32,7 @@ export function problem(e: unknown, fallback: string) {
 }
 
 export function sourceLabel(label: string) {
-  const roles: Record<string,string> = { assistant:"Atlas", user:"我", healthy:"正常", warning:"需要留意", critical:"异常", unknown:"待核对" };
+  const roles: Record<string,string> = { assistant:"Sun", user:"我", healthy:"正常", warning:"需要留意", critical:"异常", unknown:"待核对" };
   return label.replace(/ \/ (assistant|user|healthy|warning|critical|unknown)$/, (_,key) => " / " + roles[key])
     .replace(/ \/ v(\d+)$/, " / 第 $1 版");
 }

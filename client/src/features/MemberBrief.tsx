@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Clock3, MessageCircle } from "lucide-react";
 import { PrepareMail } from "../components/PrepareMail";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import { changeText, problem, stamp } from "../lib/display";
 import { projectStates } from "../lib/projects";
 import { kinds } from "../lib/reports";
@@ -9,7 +9,7 @@ import type { PersonBrief } from "../lib/types";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import "../styles/member.css";
 
-type Props = { api:AtlasApi; id:string; itemId?:string; workspace:WorkspaceData; openChat:(text:string,pid:string)=>void };
+type Props = { api:SunApi; id:string; itemId?:string; workspace:WorkspaceData; openChat:(text:string,pid:string)=>void };
 
 export function MemberBrief({api,id,itemId,workspace,openChat}:Props) {
   const [brief,setBrief] = useState<PersonBrief>();

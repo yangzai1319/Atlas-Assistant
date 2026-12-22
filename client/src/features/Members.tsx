@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronRight, Printer, Search } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { MemberSummary } from "../lib/types";
 import { problem, stamp } from "../lib/display";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import "../styles/member.css";
 
-type Props = { api:AtlasApi; workspace:WorkspaceData; view?:string };
-type Overview = Awaited<ReturnType<AtlasApi["memberOverview"]>>;
+type Props = { api:SunApi; workspace:WorkspaceData; view?:string };
+type Overview = Awaited<ReturnType<SunApi["memberOverview"]>>;
 const memberLink = (id:string) => "#projects/members/"+id;
 const reportLink = (id:string,entry:string) => "#reports/"+id+"/"+entry;
 const agendaFilters = [
@@ -151,7 +151,7 @@ export function Members({api,workspace,view}:Props) {
 }
 
 function MeetingRow({api,row,name,email,alerts,next,refresh}:{
-  api:AtlasApi; row:MemberSummary; name:string; email?:string; alerts:string[]; next:string; refresh:()=>Promise<void>
+  api:SunApi; row:MemberSummary; name:string; email?:string; alerts:string[]; next:string; refresh:()=>Promise<void>
 }) {
   const [mode,setMode]=useState<"decision"|"promise" | "">("");
   const [busy,setBusy]=useState(false);

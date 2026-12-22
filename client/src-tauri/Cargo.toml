@@ -1,7 +1,7 @@
 [package]
 name = "atlas-assistant-client"
 version = "0.1.0"
-description = "Tauri 2 multi-platform native client for Atlas Personal Research Assistant"
+description = "Tauri 2 multi-platform native client for Sun Personal Research Assistant"
 edition = "2021"
 
 [lib]

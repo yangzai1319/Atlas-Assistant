@@ -1,4 +1,4 @@
-"""Application settings for Atlas Assistant Linux server."""
+"""Application settings for Sun Assistant Linux server."""
 
 from __future__ import annotations
 

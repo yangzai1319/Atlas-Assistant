@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { sourceLabel, stamp } from "../lib/display";
 import { Dialog } from "../components/Dialog";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { Action, Decision, Evidence, Milestone, Project, Source, SourceType } from "../lib/projects";
 import { actionStates, confidenceNames, decisionStates, milestoneStates, projectStates, sourceNames } from "../lib/projects";
 
@@ -35,7 +35,7 @@ function Choice({ name, label, options, value, onChange }: {
   </label>;
 }
 
-function SourcePicker({ api, kind }: { api: AtlasApi; kind: Exclude<SourceType, "manual"> }) {
+function SourcePicker({ api, kind }: { api: SunApi; kind: Exclude<SourceType, "manual"> }) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Source[] | null>(null);
   const [selected, setSelected] = useState("");
@@ -92,7 +92,7 @@ function EvidencePicker({ items, value }: { items: Evidence[]; value?: string | 
   </fieldset>;
 }
 
-function EvidenceFields({ api }: { api: AtlasApi }) {
+function EvidenceFields({ api }: { api: SunApi }) {
   const [kind, setKind] = useState<SourceType>("manual");
   return <>
     <Choice name="source_type" label="来源" options={sourceNames} onChange={(v) => setKind(v as SourceType)} />
@@ -106,7 +106,7 @@ function EvidenceFields({ api }: { api: AtlasApi }) {
 
 export function ProjectEditor({ api, edit, projectId, evidence, onClose, onSaved, owners, defaultOwner }: {
   owners: string[]; defaultOwner?: string;
-  api: AtlasApi; edit: Edit; projectId?: string; evidence: Evidence[];
+  api: SunApi; edit: Edit; projectId?: string; evidence: Evidence[];
   onClose: () => void; onSaved: (projectId: string) => void;
 }) {
   const [state, setState] = useState(edit.record?.status);

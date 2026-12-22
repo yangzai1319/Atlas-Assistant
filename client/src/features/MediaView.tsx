@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Download, File, FileMusic, FileSpreadsheet, FileText, FileVideo, Image, Search, Trash2, Upload } from "lucide-react";
-import { AtlasHttpError, isTauriRuntime, type AtlasApi } from "../lib/api";
+import { SunHttpError, isTauriRuntime, type SunApi } from "../lib/api";
 import { fileKinds, parseStates, problem, stamp } from "../lib/display";
 import type { MediaAsset } from "../lib/types";
 import type { ProjectRow } from "../lib/projects";
@@ -15,7 +15,7 @@ function FileIcon({kind}:{kind:MediaAsset["media_kind"]}) {
 }
 
 interface Props {
-  api: AtlasApi; assets: MediaAsset[]; projects: ProjectRow[]; assetId?: string;
+  api: SunApi; assets: MediaAsset[]; projects: ProjectRow[]; assetId?: string;
   onRefreshAll: () => Promise<void>; onOpenLightbox: (asset: MediaAsset) => void;
 }
 
@@ -69,7 +69,7 @@ export function MediaView({ api, assets, projects, assetId, onRefreshAll, onOpen
     setBusy(true); setError("");
     try { await action(); }
     catch (e) {
-      if (e instanceof AtlasHttpError && e.status === 409) {
+      if (e instanceof SunHttpError && e.status === 409) {
         try {
           const { detail } = JSON.parse(e.response);
           if (typeof detail === "string") { setError(detail); return; }

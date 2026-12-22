@@ -14,7 +14,7 @@ from app.db.repository import Repository, new_id, utc_now
 # access tokens, approval payloads and full lane histories out of the picker.
 SOURCE_QUERIES = {
     "message": """
-        SELECT m.message_id AS id, l.title || ' / ' || CASE m.role WHEN 'user' THEN '我' ELSE 'Atlas' END AS label,
+        SELECT m.message_id AS id, l.title || ' / ' || CASE m.role WHEN 'user' THEN '我' ELSE 'Sun' END AS label,
                m.content_md AS excerpt, m.created_at AS source_time
         FROM messages m JOIN lanes l ON l.lane_id=m.lane_id
         WHERE m.role IN ('assistant', 'user')""",

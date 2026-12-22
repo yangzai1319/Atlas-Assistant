@@ -149,7 +149,7 @@ class _Crossref:
         try:
             async with asyncio.timeout(15), httpx.AsyncClient(
                 transport=self.transport, follow_redirects=False, trust_env=False, timeout=10,
-                headers={"Accept": "application/json", "User-Agent": "AtlasLiterature/1.0"},
+                headers={"Accept": "application/json", "User-Agent": "SunLiterature/1.0"},
             ) as client:
                 async with client.stream("GET", url, params=params) as response:
                     if response.status_code == 429:

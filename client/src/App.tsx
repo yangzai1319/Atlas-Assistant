@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Navigation } from "./components/Navigation";
-import { AtlasApi, loadServerConfig, saveServerConfig } from "./lib/api";
+import { SunApi, loadServerConfig, saveServerConfig } from "./lib/api";
 import { useWorkspace } from "./lib/useWorkspace";
 import type { MediaAsset, ServerConfig } from "./lib/types";
 import { Dialog } from "./components/Dialog";
@@ -17,14 +17,14 @@ const AutonomyView = lazy(() => import("./features/AutonomyView"));
 
 export function App() {
   const [config, setConfig] = useState(loadServerConfig);
-  const api = useMemo(() => new AtlasApi(config), [config]);
+  const api = useMemo(() => new SunApi(config), [config]);
   const [version, setVersion] = useState(0);
   return <Workspace api={api} key={version} connect={next => {
     saveServerConfig(next); setConfig(next); setVersion(v => v + 1);
   }}/>;
 }
 
-function Workspace({ api, connect }: {api: AtlasApi; connect: (next: ServerConfig) => void}) {
+function Workspace({ api, connect }: {api: SunApi; connect: (next: ServerConfig) => void}) {
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const [settings, setSettings] = useState(false);
   const [settingsError, setSettingsError] = useState("");
@@ -43,7 +43,7 @@ function Workspace({ api, connect }: {api: AtlasApi; connect: (next: ServerConfi
   const page = ["reports", "projects", "autonomy", "inbox", "chat", "memory", "media", "ops"].includes(path) ? path : "desk";
   const data = useWorkspace(api, page);
   const { drafts, assets, snapshots, approvals, loading, issues, refresh, offline } = data;
-  const warning = issues.find(label => label.includes("凭据")) ?? (offline ? "暂时连不上 Atlas，请检查连接设置。" :
+  const warning = issues.find(label => label.includes("凭据")) ?? (offline ? "暂时连不上 Sun，请检查连接设置。" :
     issues.length ? "暂时无法读取" + issues.join("、") : "");
   const openChat = (text: string, projectId?: string) => {
     setPrefill(text);

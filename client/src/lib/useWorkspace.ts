@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AtlasApi } from "./api";
+import type { SunApi } from "./api";
 import type { Dashboard } from "./autonomy";
 import type { DeskRecord, ProjectRow } from "./projects";
 import type { ContactProfile, DraftSummary, DraftTask, Lane, MediaAsset, MemoryFact, OpsApproval, OpsSnapshot } from "./types";
-import { AtlasWsClient, type WsStatus } from "./ws";
+import { SunWsClient, type WsStatus } from "./ws";
 import { problem } from "./display";
 
 interface Workspace {
-  spotlight?: Awaited<ReturnType<AtlasApi["reportDesk"]>>;
-  weekly?: Awaited<ReturnType<AtlasApi["reportList"]>>;
+  spotlight?: Awaited<ReturnType<SunApi["reportDesk"]>>;
+  weekly?: Awaited<ReturnType<SunApi["reportList"]>>;
   mail: DraftSummary[]; lanes: Lane[]; drafts: DraftTask[]; assets: MediaAsset[]; facts: MemoryFact[]; contacts: ContactProfile[];
   snapshots: OpsSnapshot[]; approvals: OpsApproval[]; projects: ProjectRow[]; items: DeskRecord[];
   docs: Record<string, string>; agenda?: Dashboard;
@@ -16,7 +16,7 @@ interface Workspace {
 const empty: Workspace = { lanes: [], drafts: [], mail: [], assets: [], facts: [], contacts: [], snapshots: [],
   approvals: [], projects: [], items: [], docs: {} };
 
-export function useWorkspace(api: AtlasApi, page: string) {
+export function useWorkspace(api: SunApi, page: string) {
   const [data, setData] = useState(empty);
   const [loaded, setLoaded] = useState("");
   const [offline, setOffline] = useState(false);
@@ -84,7 +84,7 @@ export function useWorkspace(api: AtlasApi, page: string) {
     }
     const tick = window.setInterval(() => { if (!document.hidden) schedule(); }, 60000);
     window.addEventListener("focus", schedule);
-    const ws = new AtlasWsClient(api.config, ev => {
+    const ws = new SunWsClient(api.config, ev => {
       if (ev.event_type === "turn.delta" && ev.lane_id) {
         const id = ev.lane_id;
         setStream(last => ({ id, text: (last.id === id ? last.text : "") + String(ev.payload.delta ?? "") }));

@@ -1,5 +1,5 @@
 [Unit]
-Description=Atlas Assistant Background Worker (Media Parsing + Heartbeat)
+Description=Sun Assistant Background Worker (Media Parsing + Heartbeat)
 After=network-online.target assistant-gateway.service
 
 [Service]

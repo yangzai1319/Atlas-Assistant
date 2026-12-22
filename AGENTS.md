@@ -1,4 +1,4 @@
-# Atlas Assistant 仓库协作与安全规则
+# Sun Assistant 仓库协作与安全规则
 
 1. **禁止提交敏感信息**：不得在任何代码、测试、示例配置或文档中写入真实域名、服务器 IP/SSH 别名、Magpie API Key、邮箱密码、JWT 密钥或私有科研原始数据。
 2. **外发安全不变量**：`server/mcp_servers/mailbox_mcp.py` 严禁暴露直接外发外部消息的工具；一切对外发送必须经过 `OutboxDispatcher` 并校验用户显式审批令牌与 `idempotency_key`。

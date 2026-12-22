@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronUp, Clock3, RefreshCw, X } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import { noticeNames, scheduleDetail, utcLabel, type Dashboard, type HistoryEvent, type Notice, type Run } from "../lib/autonomy";
 import { Dialog } from "../components/Dialog";
 import { problem, stamp } from "../lib/display";
@@ -72,7 +72,7 @@ function Plan({ data }: { data: Dashboard }) {
   </aside>;
 }
 
-function ComparisonSource({api,id,index,page,line}:{api:AtlasApi;id:string;index:number;page:number|null;line:number|null}) {
+function ComparisonSource({api,id,index,page,line}:{api:SunApi;id:string;index:number;page:number|null;line:number|null}) {
   const label=page?"第 "+page+" 页原文":"第 "+line+" 行原文";
   const [open,setOpen]=useState(false);
   const [source,setSource]=useState<{url?:string; text?:string; warning?:string}>();
@@ -105,7 +105,7 @@ function ComparisonSource({api,id,index,page,line}:{api:AtlasApi;id:string;index
   </>;
 }
 
-function Reminder({ api, data, item: n, run, current }: { api:AtlasApi; data: Dashboard; item: Notice; run: Run; current?: boolean }) {
+function Reminder({ api, data, item: n, run, current }: { api:SunApi; data: Dashboard; item: Notice; run: Run; current?: boolean }) {
   const [note, setNote] = useState("");
   const candidate = n.kind === "candidate";
   const evidence = n.kind === "research" || n.kind === "opportunity";
@@ -159,7 +159,7 @@ function Reminder({ api, data, item: n, run, current }: { api:AtlasApi; data: Da
   </article>;
 }
 
-function Inbox({ api, data, run, selected }: { api:AtlasApi; data: Dashboard; run: Run; selected?: string }) {
+function Inbox({ api, data, run, selected }: { api:SunApi; data: Dashboard; run: Run; selected?: string }) {
   const [filter, setFilter] = useState("");
   const items = data.notices.filter(n => !filter || n.kind === filter)
     .sort((a,b) => Number(b.id === selected) - Number(a.id === selected));
@@ -264,7 +264,7 @@ function Commitments({ data, run, selected }: { data: Dashboard; run: Run; selec
   </>;
 }
 
-function Rules({ api, data, run }: { api:AtlasApi; data: Dashboard; run: Run }) {
+function Rules({ api, data, run }: { api:SunApi; data: Dashboard; run: Run }) {
   const candidates = data.notices.filter(n => n.kind === "candidate");
   return <>
     {data.rules.map(r => {
@@ -290,7 +290,7 @@ function Rules({ api, data, run }: { api:AtlasApi; data: Dashboard; run: Run }) 
   </>;
 }
 
-function History({ api, data }: { api: AtlasApi; data: Dashboard }) {
+function History({ api, data }: { api: SunApi; data: Dashboard }) {
   const [events, setEvents] = useState<HistoryEvent[]>([]);
   const [before, setBefore] = useState<number>();
   const [retry, setRetry] = useState(0);
@@ -327,7 +327,7 @@ function History({ api, data }: { api: AtlasApi; data: Dashboard }) {
 }
 
 export default function AutonomyView({ api, page, projectId }: {
-  api: AtlasApi; page?: string; projectId?: string;
+  api: SunApi; page?: string; projectId?: string;
 }) {
   const [data, setData] = useState<Dashboard>();
   const [feedback, setFeedback] = useState<{ text: string; failed?: boolean }>();

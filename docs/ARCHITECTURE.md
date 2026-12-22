@@ -1,4 +1,4 @@
-# Atlas Assistant 系统架构说明
+# Sun Assistant 系统架构说明
 
 ## 1. 运行拓扑（Linux 16c32g + 域名 HTTPS + Tauri 2 多端原生 App）
 
@@ -11,7 +11,7 @@
   - `research-ops-mcp`：读取私人仿真服务器状态/日志/指标，发起受分级审批保护的运维动作。
 - **异步 Worker（`assistant-worker`）**：
   - `MediaParserWorker`：面向 16c32g CPU 优化的 `FFmpeg`（faststart + 关键帧）+ `faster-whisper (int8)` + `Docling/PyMuPDF`（预留 `MinerU` 开关）；
-  - `app.worker_main` 定期运行只读探针、项目增量摘要和 [Atlas Autonomy](AUTONOMY.md)。采集在写事务外完成，计划、提醒、规则和事件在独立 SQLite 事务内提交。任务域以 `autonomy:<kind>:<project_id>` 隔离，全局事件使用 `all`。常规提醒使用本地规则。
+  - `app.worker_main` 定期运行只读探针、项目增量摘要和 [Sun Autonomy](AUTONOMY.md)。采集在写事务外完成，计划、提醒、规则和事件在独立 SQLite 事务内提交。任务域以 `autonomy:<kind>:<project_id>` 隔离，全局事件使用 `all`。常规提醒使用本地规则。
   - 开启[资料对照](COMPARISONS.md)后，独立任务读取新材料与同课题的已决定事项、可用基线。模型回合在数据库事务之外运行，写入前再次核验材料与引文。
 - **邮件收取与审核**由网关负责。启用[只读邮箱](MAIL.md)后，`ImapInboxPoller` 使用 TLS 和只读目录，先筛选发件人，再读取正文和 PDF。待审回复和附件引用一起保存，周报进入核对队列。复制和标记处理结果均留在本地。
 - **外发渠道**由 `ChannelManager` 注册。当前使用 `SandboxChannelAdapter` 演练审核，未知渠道和只读来信均拒绝发送。

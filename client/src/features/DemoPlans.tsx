@@ -34,7 +34,7 @@ function calendarSummary(title: string) {
 
 function downloadCalendar(plans: Plan[]) {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Atlas//Personal Plans//ZH"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Sun//Personal Plans//ZH"];
   for (const plan of plans) {
     lines.push(
       "BEGIN:VEVENT", "UID:atlas-plan-" + plan.id, "DTSTAMP:" + stamp,
@@ -46,7 +46,7 @@ function downloadCalendar(plans: Plan[]) {
   const file = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
-  link.download = "atlas-plans-" + localDate() + ".ics";
+  link.download = "sun-plans-" + localDate() + ".ics";
   document.body.append(link);
   try {
     link.click();

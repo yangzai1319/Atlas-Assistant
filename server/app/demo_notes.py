@@ -1,4 +1,4 @@
-"""Private, manually saved notes for the Atlas demo."""
+"""Private, manually saved notes for the Sun demo."""
 from __future__ import annotations
 
 import sqlite3

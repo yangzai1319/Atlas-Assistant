@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Archive, Bell, BookOpen, CalendarDays, ChevronRight, ClipboardCheck,
   ContactRound, FileText, GripVertical, Inbox, Menu, MessagesSquare, Monitor, Moon, NotebookPen, PanelLeft,
   Search, Settings2, Sun, Users, UsersRound, X, type LucideIcon } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import { Dialog } from "./Dialog";
 
@@ -39,7 +39,7 @@ function initialOrder() {
   return [] as string[];
 }
 
-function JumpTo({api,close}:{api:AtlasApi;close:()=>void}) {
+function JumpTo({api,close}:{api:SunApi;close:()=>void}) {
   const [query,setQuery]=useState("");
   const [items,setItems]=useState<Link[]>([]);
   const [selected,setSelected]=useState(0);
@@ -87,7 +87,7 @@ function JumpTo({api,close}:{api:AtlasApi;close:()=>void}) {
   </Dialog>;
 }
 
-type Props={api:AtlasApi; data:WorkspaceData; path:string; dark:boolean; theme:()=>void; settings:()=>void};
+type Props={api:SunApi; data:WorkspaceData; path:string; dark:boolean; theme:()=>void; settings:()=>void};
 export function Navigation({api,data,path,dark,theme,settings}:Props) {
   const [collapsed,setCollapsed]=useState(()=>{try{return localStorage.getItem("atlas.rail")==="closed";}catch{return false;}});
   const [drawer,setDrawer]=useState(false);
@@ -140,13 +140,8 @@ export function Navigation({api,data,path,dark,theme,settings}:Props) {
   function sidebar(mobile:boolean){
     return <>
       <div className="rail-head">
-        <a className="wordmark" href="#desk" onClick={()=>setDrawer(false)} aria-label="Atlas 首页">
-          <svg width="25" height="26" viewBox="0 0 26 27" aria-hidden="true" fill="none">
-            <path d="m2 4 16-2 6 3v18l-16 2-6-3Z" fill="var(--color-paper-2)" stroke="currentColor" strokeLinejoin="round"/>
-            <path d="M2.5 4.5 8 7v17.5l-5.5-3Z" fill="currentColor"/>
-            <path d="M8 7 24 5M5 4l5 2" stroke="currentColor"/>
-            <path d="m10 21 4.4-12 2.6-.3 5 10.8-3.5.4-1.1-2.8-4.4.5-1 3.2Zm3.6-5.1 3-.4-1.6-4Z" fill="currentColor" fillRule="evenodd"/>
-          </svg>Atlas
+        <a className="wordmark" href="#desk" onClick={()=>setDrawer(false)} aria-label="Sun 首页">
+          <Sun size={25} aria-hidden="true" />Sun
         </a>
         <button className="btn icon" aria-label={mobile?"关闭目录":"收起侧栏"} title={mobile?"关闭目录":"收起侧栏"}
           onClick={mobile?()=>setDrawer(false):collapse}>{mobile?<X size={18}/>:<PanelLeft size={17}/>}</button>

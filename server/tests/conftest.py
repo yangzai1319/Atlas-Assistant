@@ -1,4 +1,4 @@
-"""Pytest fixtures for Atlas Assistant server tests."""
+"""Pytest fixtures for Sun Assistant server tests."""
 
 from __future__ import annotations
 

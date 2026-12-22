@@ -56,7 +56,7 @@ async def build_compaction_checkpoint(
         snippet = msg["content_md"].replace("\n", " ").strip()
         if len(snippet) > 180:
             snippet = snippet[:177] + "..."
-        speaker = {"assistant": "Atlas", "user": "我"}.get(msg["role"], "提示")
+        speaker = {"assistant": "Sun", "user": "我"}.get(msg["role"], "提示")
         recent_lines.append(f"- {speaker}  {snippet}")
 
     checkpoint = "历史对话压缩摘要：\n" + "\n".join(recent_lines)

@@ -56,7 +56,7 @@
 
 详情返回四个集合、`project`、`suggestions`、最近 10 条 `changes` 和最近一期 `digest`。建议含 `source_id`、`reason` 和 `acceptance`。尚无心跳汇总时 `digest` 为 `null`。每轮汇总只处理上次 `last_seq` 之后的项目记录。前台每分钟、窗口获得焦点或手动刷新时读取最新摘要。
 
-## 5. Atlas Autonomy
+## 5. Sun Autonomy
 
 以下路径以 `/api/v1/autonomy` 为前缀，均需要设备鉴权。写入设置、项目和承诺后，下一轮心跳按新数据计算。客户端保存后主动调用一次 `/scan`。
 

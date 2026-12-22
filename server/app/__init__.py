@@ -1,1 +1,1 @@
-"""Atlas Assistant Server package."""
+"""Sun Assistant Server package."""

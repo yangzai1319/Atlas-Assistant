@@ -1,4 +1,4 @@
-"""Async SQLite WAL repository for Atlas Assistant."""
+"""Async SQLite WAL repository for Sun Assistant."""
 
 from __future__ import annotations
 

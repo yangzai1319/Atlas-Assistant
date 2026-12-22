@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import { stamp } from "../lib/display";
 import type { OpsApproval, OpsSnapshot } from "../lib/types";
 
 interface Props {
-  api: AtlasApi; snapshots: OpsSnapshot[]; approvals: OpsApproval[]; selected?: string; onRefreshAll: () => Promise<void>;
+  api: SunApi; snapshots: OpsSnapshot[]; approvals: OpsApproval[]; selected?: string; onRefreshAll: () => Promise<void>;
 }
 const labels = { pending:"待确认", approved:"已允许", denied:"已拒绝", expired:"已过期" };
 const states = { healthy:"正常", warning:"空间偏低", critical:"空间不足", unknown:"状态待核对" };

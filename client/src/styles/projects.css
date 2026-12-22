@@ -1,4 +1,4 @@
-/* Atlas | App screen | Research topics and people */
+/* Sun | App screen | Research topics and people */
 .projects { min-width: 0; }
 .projects .list-row:hover { text-decoration: none; }
 .project-status { color: var(--color-muted); font-weight: 500; }

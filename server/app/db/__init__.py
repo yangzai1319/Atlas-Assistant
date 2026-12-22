@@ -1,1 +1,1 @@
-"""Database layer for Atlas Assistant."""
+"""Database layer for Sun Assistant."""

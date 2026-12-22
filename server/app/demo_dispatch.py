@@ -1,4 +1,4 @@
-"""Queue and isolate the standalone Atlas demo's Codex runner tasks."""
+"""Queue and isolate the standalone Sun demo's Codex runner tasks."""
 from __future__ import annotations
 
 import asyncio

@@ -298,7 +298,7 @@ function TaskCard({ task, data, mutate, ask, backToInput, reveal }: TaskProps) {
       {task.result && (
         <div className="demo-result" aria-live="polite">
           {hasAnswer && <div className="demo-answer-head">
-            <strong>{data.me.role === "student" ? "虚拟李洋 · AI 指导助手" : "Atlas 科研助理"}</strong>
+            <strong>{data.me.role === "student" ? "虚拟李洋 · AI 指导助手" : "Sun 科研助理"}</strong>
             <button className="btn subtle" aria-pressed={plain} onClick={() => setPlain(!plain)}>
               {plain ? "格式化阅读" : "查看纯文本"}
             </button>
@@ -592,7 +592,7 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
               className="textarea"
               aria-label="任务内容"
               placeholder={steering ? "补充要求，例如先核对样本量…" : parent ? "接着上次的回答提问…" :
-                teacher ? "向 Atlas 提问，或粘贴材料开始分析…" : "描述你在研究中遇到的问题，或接着上次的讨论…"}
+                teacher ? "向 Sun 提问，或粘贴材料开始分析…" : "描述你在研究中遇到的问题，或接着上次的讨论…"}
               rows={3}
               required
               value={prompt}

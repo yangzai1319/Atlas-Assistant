@@ -55,7 +55,7 @@ def open_thread():
     assert p['modelProvider'] == 'magpie' and p['model'] == 'offline-model'
     if method == 'thread/start':
         assert p['ephemeral'] is False
-        assert 'Atlas' in p['baseInstructions'] and p['dynamicTools'][0]['name'] == 'atlas_deliver'
+        assert 'Sun' in p['baseInstructions'] and p['dynamicTools'][0]['name'] == 'atlas_deliver'
     else:
         assert method == 'thread/resume'
     return msg['id'], thread

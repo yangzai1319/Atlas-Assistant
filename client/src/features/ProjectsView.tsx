@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronRight, MessageCircle, Pencil, Plus, Search } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { Evidence, Milestone, ProjectDetail, Section } from "../lib/projects";
 import { actionStates, confidenceNames, decisionStates, milestoneStates, projectStates, sourceNames } from "../lib/projects";
 import type { MediaAsset } from "../lib/types";
@@ -18,7 +18,7 @@ const views = Object.keys(labels) as View[];
 const link = (id: string, view: View = "overview") => "#projects/" + id + "/" + view;
 type Editor = (value: Edit) => void;
 interface Props {
-  api: AtlasApi; projectId?: string; view?: string; itemId?: string; workspace: WorkspaceData;
+  api: SunApi; projectId?: string; view?: string; itemId?: string; workspace: WorkspaceData;
   openChat: (text: string, id: string) => void; onOpenLightbox: (asset: MediaAsset) => void;
 }
 

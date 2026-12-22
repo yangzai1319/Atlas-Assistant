@@ -2,7 +2,7 @@ import type { ServerConfig, WsEnvelope } from "./types";
 
 export type WsStatus = "connecting" | "open" | "closed";
 
-export class AtlasWsClient {
+export class SunWsClient {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;

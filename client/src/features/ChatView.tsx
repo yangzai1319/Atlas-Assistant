@@ -4,14 +4,14 @@ import { AutoTextarea } from "../components/AutoTextarea";
 import { RichContent } from "../components/RichContent";
 import { Collect } from "../components/Collect";
 import { Dialog } from "../components/Dialog";
-import { isTauriRuntime, type AtlasApi } from "../lib/api";
+import { isTauriRuntime, type SunApi } from "../lib/api";
 import { problem, stamp } from "../lib/display";
 import type { ChatMessage, Lane, MediaAsset } from "../lib/types";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import "../styles/chat.css";
 
 interface Props {
-  api: AtlasApi; data: WorkspaceData; topic?: string; projectId?: string;
+  api: SunApi; data: WorkspaceData; topic?: string; projectId?: string;
   prefill: string; clearPrefill: () => void; onOpenLightbox: (asset: MediaAsset) => void;
 }
 
@@ -320,7 +320,7 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
         {!entries ? !readError && <p role="status">正在读取对话…</p> :
           empty && project?.goal && <p>{project.goal}</p>}
         {entries?.map(m => <article className={"msg-entry msg-entry--" + m.role} key={"message_id" in m ? m.message_id : "pending"}>
-          <div className="action-row"><strong>{m.role === "user" ? "我" : m.role === "assistant" ? "Atlas" : "提示"}</strong>
+          <div className="action-row"><strong>{m.role === "user" ? "我" : m.role === "assistant" ? "Sun" : "提示"}</strong>
             {"message_id" in m ? <time dateTime={m.created_at}>{stamp(m.created_at)}</time> : <span className="quiet">发送中…</span>}
             <CopyMessage text={m.content_md}/></div>
           <RichContent markdown={m.content_md}/>
@@ -334,7 +334,7 @@ function Conversation({ api, data, name, topic: id, projectId, prefill, clearPre
           {m.role === "assistant" && <div className="action-row msg-actions"><Collect api={api} projects={projects} projectId={projectId}
             kind="message" id={m.message_id} text={m.content_md} onSaved={() => void refresh()}/></div>}
         </article>)}
-        {partial && <article className="msg-entry msg-entry--assistant"><strong>Atlas</strong><RichContent markdown={partial}/></article>}
+        {partial && <article className="msg-entry msg-entry--assistant"><strong>Sun</strong><RichContent markdown={partial}/></article>}
       </div>
     </div>
     {readError && <p role="alert">对话读取失败。<button type="button" className="btn" onClick={() => void refresh()}>重试</button></p>}

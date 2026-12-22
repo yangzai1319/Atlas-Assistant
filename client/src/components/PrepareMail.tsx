@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
 import { MailPlus } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { ContactProfile } from "../lib/types";
 import { problem } from "../lib/display";
 import { Dialog } from "./Dialog";
 
 type Props = {
-  api: AtlasApi; contact?: Pick<ContactProfile,"display_name"|"addresses">; subject: string;
+  api: SunApi; contact?: Pick<ContactProfile,"display_name"|"addresses">; subject: string;
   body: string; label: string; noticeId?: string; disabled?: boolean;
 };
 

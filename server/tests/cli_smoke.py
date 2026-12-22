@@ -98,7 +98,7 @@ class Responses:
             self.memory_models.append(request["model"])
             return answer(f"memory_{len(self.memory_models)}", "无需更新记忆。")
         assert request["model"] == MODEL
-        assert "Atlas 科研助手" in text and "论文助手" in text
+        assert "Sun 科研助手" in text and "论文助手" in text
         if FOLLOW_UP not in text:
             assert "你是子助手" in text
         if "x-codex-parent-thread-id" in meta:

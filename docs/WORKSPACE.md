@@ -1,8 +1,8 @@
-# Atlas Assistant 工作区总览
+# Sun Assistant 工作区总览
 
 ## 项目定位
 
-Atlas Assistant 是一个长期运行的个人研究助手工作区。
+Sun Assistant 是一个长期运行的个人研究助手工作区。
 
 它把对话、长期记忆、媒体解析、科研运维、草稿审核和多端访问放在同一套受控系统里。服务端负责状态、执行和安全边界，客户端负责观察、交互和审批。
 
@@ -60,7 +60,7 @@ Set-Location server
 .\.venv\Scripts\python.exe -m app.worker_main
 ```
 
-Worker 还会处理待解析媒体和只读探针。只启动网关时可以使用所有项目表单、建议和最近记录，在「主动」里可手动检查。变化摘要和 [Atlas Autonomy](AUTONOMY.md) 由 Worker 在心跳时更新，默认间隔 300 秒。
+Worker 还会处理待解析媒体和只读探针。只启动网关时可以使用所有项目表单、建议和最近记录，在「主动」里可手动检查。变化摘要和 [Sun Autonomy](AUTONOMY.md) 由 Worker 在心跳时更新，默认间隔 300 秒。
 
 ### 客户端
 

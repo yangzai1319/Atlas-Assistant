@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenAI Codex Headless App-Server (Atlas Harness)
+Description=OpenAI Codex Headless App-Server (Sun Harness)
 After=network-online.target
 Wants=network-online.target
 

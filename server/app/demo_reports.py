@@ -1,4 +1,4 @@
-"""Weekly report routes and storage for the isolated Atlas demo."""
+"""Weekly report routes and storage for the isolated Sun demo."""
 from __future__ import annotations
 
 import base64

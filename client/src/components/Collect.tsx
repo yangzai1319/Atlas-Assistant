@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { BookmarkPlus } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { ProjectRow, SourceType } from "../lib/projects";
 import { problem } from "../lib/display";
 import { Dialog } from "./Dialog";
 
 export function Collect({ api, projects, kind, id, text, projectId, onSaved }: {
-  api: AtlasApi; projects: ProjectRow[]; kind: Exclude<SourceType, "manual">; id: string;
+  api: SunApi; projects: ProjectRow[]; kind: Exclude<SourceType, "manual">; id: string;
   text: string; projectId?: string; onSaved?: () => void;
 }) {
   const [open, setOpen] = useState(false);

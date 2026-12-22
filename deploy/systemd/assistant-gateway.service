@@ -1,5 +1,5 @@
 [Unit]
-Description=Atlas Assistant Gateway (FastAPI + WebSocket + Outbox)
+Description=Sun Assistant Gateway (FastAPI + WebSocket + Outbox)
 After=network-online.target codex-app-server.service
 Wants=codex-app-server.service
 

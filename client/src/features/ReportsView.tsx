@@ -4,14 +4,14 @@ import { AutoTextarea } from "../components/AutoTextarea";
 import { ProjectEditor } from "./ProjectEditor";
 import { PrepareMail } from "../components/PrepareMail";
 import { Dialog } from "../components/Dialog";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import { problem, stamp } from "../lib/display";
 import { kinds, reportCount, type Entry, type Kind, type Report, type ReportSummary, type Review } from "../lib/reports";
 import { projectStates } from "../lib/projects";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import "../styles/reports.css";
 
-type Props = { openChat:(text:string,projectId?:string)=>void; api: AtlasApi; data: WorkspaceData; id?: string; lineId?: string };
+type Props = { openChat:(text:string,projectId?:string)=>void; api: SunApi; data: WorkspaceData; id?: string; lineId?: string };
 
 function postponed(report: ReportSummary) {
   return report.state === "pending" && !!report.snooze_until && Date.parse(report.snooze_until) > Date.now();
@@ -97,7 +97,7 @@ export function ReportsView(props: Props) {
   </section>;
 }
 
-function Source({ api, report, entry }: { api: AtlasApi; report: Report; entry: Entry }) {
+function Source({ api, report, entry }: { api: SunApi; report: Report; entry: Entry }) {
   const [url, setUrl] = useState("");
   const [error,setError] = useState(false);
   const [match,setMatch] = useState<"full"|"partial"|"none">("none");

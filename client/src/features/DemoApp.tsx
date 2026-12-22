@@ -20,22 +20,8 @@ const Workspace = lazy(() => import("./DemoWorkspace"));
 function Brand() {
   return (
     <span className="wordmark">
-      <svg width="25" height="26" viewBox="0 0 26 27" aria-hidden="true" fill="none">
-        <path
-          d="m2 4 16-2 6 3v18l-16 2-6-3Z"
-          fill="var(--color-paper-2)"
-          stroke="currentColor"
-          strokeLinejoin="round"
-        />
-        <path d="M2.5 4.5 8 7v17.5l-5.5-3Z" fill="currentColor" />
-        <path d="M8 7 24 5M5 4l5 2" stroke="currentColor" />
-        <path
-          d="m10 21 4.4-12 2.6-.3 5 10.8-3.5.4-1.1-2.8-4.4.5-1 3.2Zm3.6-5.1 3-.4-1.6-4Z"
-          fill="currentColor"
-          fillRule="evenodd"
-        />
-      </svg>
-      Atlas
+      <Sun size={25} aria-hidden="true" />
+      Sun
     </span>
   );
 }
@@ -261,7 +247,7 @@ function Login({
             />
             <path d="M109 51v20m-10-10h20m231 80v18m-9-9h18M48 173v12m-6-6h12m77-160v10m-5-5h10" />
           </svg>
-          <strong>Atlas 研究助手</strong>
+          <strong>Sun 研究助手</strong>
           <p>和课题组一起读文献、梳理进展、讨论下一步。</p>
         </div>
       </aside>

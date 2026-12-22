@@ -1,4 +1,4 @@
-"""Forward the Atlas session to the gateway, leaving other site and admin routes intact."""
+"""Forward the Sun session to the gateway, leaving other site and admin routes intact."""
 import json
 import os
 from pathlib import Path
@@ -25,15 +25,15 @@ def main():
         old, new = new, old
     original = include.read_bytes()
     if original.count(new) == 1 and old not in original:
-        print("Atlas cookie directive already installed")
+        print("Sun cookie directive already installed")
         return
-    check(original.count(old) == 1 and new not in original, "Unexpected Atlas route")
+    check(original.count(old) == 1 and new not in original, "Unexpected Sun route")
     check(b"reverse_proxy 127.0.0.1:18761 {\n" + old in original, "Unexpected proxy")
     main_config = base.read_bytes()
     check(main_config.count(str(include).encode()) == 1, "Check site import")
     os.umask(0o077)
     private = Path("conf")
-    check(private.is_dir() and (private / "login.env").is_file(), "Run at the Atlas deployment root")
+    check(private.is_dir() and (private / "login.env").is_file(), "Run at the Sun deployment root")
     with (private / "cookie-check.log").open("ab") as log:
         def active():
             with urllib.request.urlopen("http://127.0.0.1:2019/config/", timeout=4) as response:
@@ -64,13 +64,13 @@ def main():
             check(run("caddy", "validate", "--config", str(base)), "Validation failed")
             after = config()
             check(base.read_bytes() == main_config and active() == before, "Concurrent change")
-            check(run("systemctl", "reload", "caddy") and active() == after, "Could not reload Atlas route")
+            check(run("systemctl", "reload", "caddy") and active() == after, "Could not reload Sun route")
         except BaseException:
             check(include.read_bytes() == changed and base.read_bytes() == main_config, "Inspect concurrent edits")
             install(original)
             check(run("systemctl", "reload", "caddy") and active() == before, "Check Caddy recovery")
             raise
-    print("Atlas route verified, backup", Path(snapshot.name).name)
+    print("Sun route verified, backup", Path(snapshot.name).name)
 
 
 if __name__ == "__main__":

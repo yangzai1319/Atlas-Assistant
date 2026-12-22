@@ -221,5 +221,5 @@ pub fn run() {
             download_media_to_local
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Atlas Assistant Tauri runtime");
+        .expect("error while running Sun Assistant Tauri runtime");
 }

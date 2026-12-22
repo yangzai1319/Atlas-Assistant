@@ -1,4 +1,4 @@
-"""FastAPI Gateway for Atlas Assistant (24/7 Linux server brain)."""
+"""FastAPI Gateway for Sun Assistant (24/7 Linux server brain)."""
 
 from __future__ import annotations
 
@@ -271,7 +271,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.gather(imap_task, return_exceptions=True)
             await repo.close()
 
-    app = FastAPI(title="Atlas Personal Research Assistant", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Sun Personal Research Assistant", version="0.1.0", lifespan=lifespan)
     app.include_router(projects_router)
     app.include_router(reports_router)
     app.include_router(people_router)

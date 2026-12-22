@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronUp, Copy, MailPlus, Paperclip, PenLine, RefreshCw, Send } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import { draftStates, needsReply, problem, stamp } from "../lib/display";
 import type { ProjectRow } from "../lib/projects";
 import type { DraftTask, MemoryFact } from "../lib/types";
@@ -11,7 +11,7 @@ import "../styles/mail.css";
 
 type Props = {
   reports?: import("../lib/reports").ReportSummary[];
-  api: AtlasApi; drafts: DraftTask[]; draftId?: string; facts: MemoryFact[]; projects: ProjectRow[];
+  api: SunApi; drafts: DraftTask[]; draftId?: string; facts: MemoryFact[]; projects: ProjectRow[];
   onRefreshAll: () => Promise<void>;
 };
 
@@ -41,7 +41,7 @@ function mailStatus(draft: DraftTask) {
 }
 
 function NewMail({ api, mode, close, created }: {
-  api: AtlasApi; mode: Mode; close: () => void; created: (draft: DraftTask) => void;
+  api: SunApi; mode: Mode; close: () => void; created: (draft: DraftTask) => void;
 }) {
   const compose = mode === "compose";
   const [busy, setBusy] = useState(false);
@@ -110,8 +110,8 @@ function NewMail({ api, mode, close, created }: {
   </Dialog>;
 }
 
-function Mailbox({api,refresh}:{api:AtlasApi;refresh:()=>Promise<void>}) {
-  const [state,setState]=useState<Awaited<ReturnType<AtlasApi["mailboxStatus"]>>>();
+function Mailbox({api,refresh}:{api:SunApi;refresh:()=>Promise<void>}) {
+  const [state,setState]=useState<Awaited<ReturnType<SunApi["mailboxStatus"]>>>();
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   useEffect(()=>{

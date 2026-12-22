@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "atlas-assistant-server"
 version = "0.1.0"
-description = "24/7 Linux server brain for Atlas Personal Research Assistant"
+description = "24/7 Linux server brain for Sun Personal Research Assistant"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",

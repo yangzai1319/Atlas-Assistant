@@ -59,7 +59,7 @@ launcher_unit=/etc/systemd/system/atlas-demo-workers.service
 install_launcher() {
     cat > "$launcher_unit" <<EOF
 [Unit]
-Description=Atlas isolated student workers
+Description=Sun isolated student workers
 After=docker.service
 Requires=docker.service
 

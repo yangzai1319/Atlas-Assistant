@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { RichContent } from "../components/RichContent";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import { problem, stamp } from "../lib/display";
 import type { ContactProfile, MemoryFact } from "../lib/types";
 
 interface Props {
-  api: AtlasApi; coreDocs: Record<string, string>; facts: MemoryFact[]; contacts: ContactProfile[];
+  api: SunApi; coreDocs: Record<string, string>; facts: MemoryFact[]; contacts: ContactProfile[];
   section?: string; onRefreshAll: () => Promise<void>;
 }
 

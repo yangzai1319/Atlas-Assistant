@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, Bell, BookOpen, CalendarDays, ChevronRight, CircleAlert, FilePenLine, Mail,
   MessageCircle, NotebookPen, Scale, ShieldCheck, UsersRound, ChevronDown, ChevronUp, type LucideIcon } from "lucide-react";
-import type { AtlasApi } from "../lib/api";
+import type { SunApi } from "../lib/api";
 import type { WorkspaceData } from "../lib/useWorkspace";
 import { changeText, dateKey, needsReply, stamp } from "../lib/display";
 import { AutoTextarea } from "../components/AutoTextarea";
@@ -12,12 +12,12 @@ import "../styles/desk.css";
 type Entry = { icon: LucideIcon; title: string; meta: string; date: string; href: string; urgent?: boolean; review?: boolean };
 
 export function DeskView({ api, data, openChat }: {
-  api: AtlasApi; data: WorkspaceData; openChat: (text: string, pid?:string) => void;
+  api: SunApi; data: WorkspaceData; openChat: (text: string, pid?:string) => void;
 }) {
   const { mail, approvals, projects, snapshots, agenda, items, loading, issues } = data;
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
-  const [suggestion,setSuggestion]=useState<Awaited<ReturnType<AtlasApi["noteProposal"]>>>();
+  const [suggestion,setSuggestion]=useState<Awaited<ReturnType<SunApi["noteProposal"]>>>();
   const [chosen,setChosen]=useState("");
   const options=projects.filter(p=>p.status==="active");
   const target=options.find(p=>p.project_id===(chosen || suggestion?.project_id));

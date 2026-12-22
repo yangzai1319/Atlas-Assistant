@@ -1,4 +1,4 @@
-"""Atlas demo entry point. No personal Atlas routes, mailbox or global memory."""
+"""Sun demo entry point. No personal Sun routes, mailbox or global memory."""
 from __future__ import annotations
 
 import asyncio
