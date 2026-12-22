@@ -29,7 +29,7 @@ from app.demo_notes import init_notes, register_notes, visible_notes
 from app.demo_meetings import check_capacity, init_meetings, register_meetings, meeting_sources
 from app.demo_reports import init_reports, register_reports, visible_reports
 from app.demo_accounts import init_accounts, register_accounts, account_name, digest
-from app.demo_memory import init_memory, register_memory, memory_state, make_rule, change_rule
+from app.demo_memory import init_memory, register_memory, memory_state, make_rule, change_rule, revoke_share
 from app.demo_knowledge import (init_knowledge, register_knowledge, knowledge_state, evidence,
                                 source_document, sync_index, review_brief, watch_knowledge)
 from app.demo_projects import init_projects, register_projects, project_state, watch_projects
@@ -269,7 +269,7 @@ def create_app(*, database: Path | None = None, transport=None) -> FastAPI:
         allowed = 'SELECT project_id FROM membership WHERE member_id=:uid'
         args = {'uid':uid}
         condition = ("""(t.owner_id=:uid OR (t.project_id IS NOT NULL AND COALESCE(r.private,0)=0
-                    AND t.status NOT IN ('draft','queued','running') AND EXISTS
+                    AND t.status IN ('review','answered','done') AND EXISTS
                     (SELECT 1 FROM membership a WHERE a.project_id=t.project_id AND a.member_id=t.owner_id)))"""
                      if admin else f't.owner_id=:uid AND (t.project_id IS NULL OR t.project_id IN ({allowed}))')
         tasks = rows(f'''SELECT t.*,m.name AS owner_name,l.parent_id,l.report_id,l.source_ids,
@@ -277,8 +277,8 @@ def create_app(*, database: Path | None = None, transport=None) -> FastAPI:
                          FROM tasks t JOIN members m ON m.id=t.owner_id
                          LEFT JOIN task_links l ON l.task_id=t.id
                          LEFT JOIN task_routes r ON r.task_id=t.id
-                         WHERE {condition} ORDER BY (t.status='review') DESC,
-                         (t.status IN ('queued','running')) DESC,t.rowid DESC LIMIT 150''',args)
+                          WHERE {condition} ORDER BY (t.status IN ('queued','running')) DESC,
+                          (t.status='review') DESC,t.rowid DESC LIMIT 150''',args)
         scope = '1' if admin else f'project_id IN ({allowed})'
         shares = rows(f'SELECT id,project_id,text FROM shares WHERE {scope} ORDER BY rowid DESC',args)
         citations = {s['id']: s for s in shares}
@@ -488,7 +488,7 @@ def create_app(*, database: Path | None = None, transport=None) -> FastAPI:
                       WHERE t.id=? AND t.project_id IS NOT NULL AND t.status NOT IN ('cancelled','draft')
                       AND COALESCE(l.unavailable,0)=0
                       AND (t.owner_id=? OR (COALESCE((SELECT private FROM task_routes WHERE task_id=t.id),0)=0
-                        AND t.status NOT IN ('queued','running') AND EXISTS(
+                        AND t.status IN ('review','answered','done') AND EXISTS(
                           SELECT 1 FROM membership ms WHERE ms.member_id=t.owner_id AND ms.project_id=t.project_id)))''',
                    (tid,user['id']))
         if not task:
@@ -516,15 +516,8 @@ def create_app(*, database: Path | None = None, transport=None) -> FastAPI:
     @app.delete('/demo/shares/{sid}')
     async def unshare(sid: str, user=Depends(teacher)):
         with db:
-            if not db.execute('DELETE FROM shares WHERE id=?',(sid,)).rowcount:
+            if not revoke_share(db, sid):
                 raise HTTPException(404,'共享内容已撤回。')
-            db.execute('''WITH RECURSIVE affected(id) AS (
-                    SELECT task_id FROM task_links,json_each(source_ids) WHERE value=?
-                    UNION SELECT task_id FROM task_links JOIN affected ON parent_id=affected.id)
-                UPDATE task_links SET unavailable=1 WHERE task_id IN (SELECT id FROM affected)''',(sid,))
-            db.execute("""UPDATE tasks SET status='cancelled',result='引用的共享资料已撤回。'
-                WHERE status IN ('queued','running','review') AND id IN (
-                    SELECT task_id FROM task_links WHERE unavailable=1)""")
         clock.set()
         return {'ok':True}
 

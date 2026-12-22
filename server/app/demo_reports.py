@@ -219,6 +219,22 @@ def visible_reports(db: sqlite3.Connection, user: Mapping[str, Any]) -> list[dic
     return result
 
 
+def current_report_fields(db: sqlite3.Connection, rid: str, row: Mapping[str, Any]) -> dict[str, Any]:
+    """Use corrections for new model inputs while preserving the submitted source for review."""
+    current = dict(row)
+    if _table_exists(db, "learning"):
+        for kind, status, text in db.execute(
+            """SELECT kind,status,body FROM learning WHERE source_type='report'
+               AND source_id=? AND revision>1 AND kind IN ('fact','feedback')""", (rid,)
+        ):
+            if kind == "fact":
+                current["progress"] = "教师修订 · " + text if status == "current" else "教师已撤回此项进展"
+                current["blockers"] = ""
+            else:
+                current["feedback"] = text if status == "current" else ""
+    return current
+
+
 def report_context(
     db: sqlite3.Connection, user: Mapping[str, Any], rid: str, project_id: str
 ) -> str:
@@ -230,6 +246,7 @@ def report_context(
     if row is None:
         raise HTTPException(404, "周报不存在。")
 
+    row = current_report_fields(db, rid, row)
     lines = [
         f"标题：{row['title']}",
         f"进展：{row['progress']}",

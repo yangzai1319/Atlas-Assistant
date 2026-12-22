@@ -261,3 +261,92 @@ def test_provision_problem_keeps_invitation_and_rolls_back_identity(space,monkey
     assert all(u["id"]!=fail.uid for u in state("T")["members"])
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT COUNT(*) FROM student_accounts WHERE member_id=?",(fail.uid,)).fetchone()[0]==0
+
+
+def test_dismissed_draft_remains_owner_only(space):
+    _, post, state, send, *_ = space
+    draft = send("A", "申请 40 小时 GPU 机时")
+    assert draft["status"] == "draft"
+    assert not state("T")["tasks"]
+    post("A", "tasks/" + draft["id"] + "/cancel")
+    assert state("A")["tasks"][0]["status"] == "cancelled"
+    assert not state("T")["tasks"]
+
+
+def test_confirmed_progress_correction_expires_sharing(space):
+    _, post, state, send, _, _, calls, *_ = space
+    rid = post("A", "reports", dict(
+        project_id="research", request_id=str(uuid4()), title="蓝灰测量",
+        progress="样片确认 81 个", blockers="缺环境记录", plan="清点"))["id"]
+    post("T", f"reports/{rid}/review", dict(
+        decision="accepted", feedback="记得说明温度", share_progress=True))
+    item = next(x for x in state("T")["memory"]["items"] if x["kind"]=="fact")
+    send("B", "样片数量有多少")
+    assert "81 个" in calls[-1]["prompt"]
+    old_review = send("A", "预审周报", domain="weekly", report_id=rid)
+    def meeting():
+        tid = post("T", "meetings", dict(project_id="research", report_ids=[rid],
+                     request_id=str(uuid4())))["id"]
+        for _ in range(140):
+            if any(t["id"]==tid and t["status"]=="done" for t in state("T")["tasks"]):
+                return tid
+            time.sleep(.01)
+        pytest.fail("meeting timed out")
+    old_meeting = meeting()
+    assert "81 个" in calls[-1]["prompt"]
+    post("T", "memory/"+item["id"], dict(action="correct", revision=1, text="修订后为 64 个"))
+    send("B", "样片数量有多少")
+    assert "81 个" not in calls[-1]["prompt"]
+    assert "64 个" not in calls[-1]["prompt"]
+    assert state("B")["tasks"][1]["unavailable"]
+    assert not state("B")["shares"]
+    assert next(r for r in state("A")["tasks"] if r["id"]==old_review["id"])["unavailable"]
+    post("T", "meetings/history", dict(project_id="research", task_id=old_meeting), 404)
+    send("A", "再预审周报", domain="weekly", report_id=rid)
+    assert "64 个" in calls[-1]["prompt"] and "81 个" not in calls[-1]["prompt"]
+    meeting()
+    assert "64 个" in calls[-1]["prompt"] and "81 个" not in calls[-1]["prompt"]
+    post("T", "memory/"+item["id"], dict(action="withdraw", revision=2))
+    meeting()
+    assert "64 个" not in calls[-1]["prompt"] and "81 个" not in calls[-1]["prompt"]
+
+
+def test_reconfirmed_commitment_relearns_new_report(space):
+    _, post, state, send, _, ids, calls, *_ = space
+    item = post("T", "research", dict(project_id="research", owner_id=ids["A"],
+                request_id=str(uuid4()), title="对照复核", kind="commitment", due="2027-01-01"))["id"]
+    route = f"research/{item}/update"
+    post("A", route, dict(status="reported", note="原始数值 72", version=1))
+    post("T", route, dict(status="done", note="教师私人备注", version=2))
+    previous = state("A")["memory"]["items"][0]
+    post("T", route, dict(status="open", note="重测", version=3))
+    assert not state("A")["memory"]["items"]
+    post("A", route, dict(status="reported", note="重测结果 29", version=4))
+    post("T", route, dict(status="done", note="教师私人备注", version=5))
+    current = state("A")["memory"]["items"]
+    assert len(current)==1 and "重测结果 29" in current[0]["body"] and "72" not in current[0]["body"]
+    assert current[0]["id"] == previous["id"] and current[0]["revision"] == 3
+    post("T", "memory/"+previous["id"], dict(action="withdraw", revision=3))
+    post("T", route, dict(status="open", note="再测", version=6))
+    post("A", route, dict(status="reported", note="第三轮", version=7))
+    post("T", route, dict(status="done", note="已确认", version=8))
+    assert not state("A")["memory"]["items"]
+
+
+def test_learning_without_foreground_page(space):
+    _, post, _, _, _, _, calls, _, path = space
+    rid = post("A", "reports", dict(
+        project_id="research", request_id=str(uuid4()), title="离线收件",
+        progress="对照组样品 53 件", blockers="记录有缺项", plan="补齐"))["id"]
+    post("T", f"reports/{rid}/review", dict(
+        decision="accepted", feedback="以后每次注明单位"))
+    with sqlite3.connect(path) as db:
+        for _ in range(70):
+            count = db.execute("""SELECT count(*) FROM learning l JOIN kb_catalog c
+              ON c.ref='memory:'||l.id WHERE l.source_id=? AND l.kind IN ('feedback','fact')""",(rid,)).fetchone()[0]
+            if count==2:
+                break
+            time.sleep(.1)
+        assert count==2
+        assert db.execute("SELECT COUNT(*) FROM learning_inbox").fetchone()[0]==0
+    assert not calls

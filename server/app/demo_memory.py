@@ -40,19 +40,52 @@ def init_memory(db):
         if db.execute("INSERT OR IGNORE INTO learning_migrations VALUES (3)").rowcount:
             db.execute("""INSERT OR IGNORE INTO learning_inbox SELECT 'practice',id FROM research_items
                           WHERE status='done' AND kind IN ('goal','milestone','commitment')""")
+        if db.execute("INSERT OR IGNORE INTO learning_migrations VALUES (4)").rowcount:
+            # Repair references issued before report corrections retired their dependent copies.
+            for rid, in db.execute("""SELECT DISTINCT source_id FROM learning
+                    WHERE source_type='report' AND kind='fact' AND revision>1""").fetchall():
+                _retire_report(db, rid)
+            db.execute("""INSERT OR IGNORE INTO learning_inbox
+                SELECT 'practice',a.source_id FROM learning a JOIN research_items r ON r.id=a.source_id
+                WHERE a.source_type='practice' AND a.status='withdrawn' AND r.status='done'""")
     drain_learning(db)
 
 
 def invalidate(db, ref):
     """Retire dependent automatic answers, including follow-ups, on withdrawal."""
-    db.execute("""WITH RECURSIVE affected(id) AS (
+    kind, _, sid = ref.partition(":")
+    extra, args = "", ()
+    if kind == "share":
+        # Older tasks only stored the list of share IDs.
+        extra = "UNION SELECT task_id FROM task_links,json_each(source_ids) WHERE value=?"
+        args = (sid,)
+    elif kind == "report":
+        extra = """UNION SELECT task_id FROM task_links WHERE report_id=?
+                   UNION SELECT task_id FROM meetings,json_each(report_ids) WHERE value=?"""
+        args = (sid, sid)
+    db.execute(f"""WITH RECURSIVE affected(id) AS (
         SELECT task_id FROM task_evidence WHERE ref=?
         UNION SELECT task_id FROM task_inputs WHERE ref=?
+        {extra}
         UNION SELECT l.task_id FROM task_links l JOIN affected a ON a.id=l.parent_id)
-        UPDATE task_links SET unavailable=1 WHERE task_id IN (SELECT id FROM affected)""", (ref,ref))
+        UPDATE task_links SET unavailable=1 WHERE task_id IN (SELECT id FROM affected)""", (ref,ref,*args))
     db.execute("""UPDATE tasks SET status='cancelled',result='引用的材料已撤回。'
         WHERE status IN ('queued','running','review','draft')
         AND id IN (SELECT task_id FROM task_links WHERE unavailable=1)""")
+
+
+def revoke_share(db, sid):
+    if not db.execute("DELETE FROM shares WHERE id=?", (sid,)).rowcount:
+        return False
+    invalidate(db, "share:" + sid)
+    return True
+
+
+def _retire_report(db, rid):
+    # Corrected text is private to the teacher and author. Do not republish it.
+    for sid, in db.execute("SELECT share_id FROM report_share_sources WHERE report_id=?", (rid,)).fetchall():
+        revoke_share(db, sid)
+    invalidate(db, "report:" + rid)
 
 
 def _remember(db, key, pid, owner, kind, title, text, state):
@@ -60,7 +93,12 @@ def _remember(db, key, pid, owner, kind, title, text, state):
     saved = db.execute("""SELECT id,body,status FROM learning
                         WHERE source_type=? AND source_id=? AND kind=?""", (*key,kind)).fetchone()
     if saved:
-        if saved["body"] == text or saved["status"] in ("dismissed","approved","withdrawn"):
+        # Only a system withdrawal caused by reopening may be restored automatically.
+        reconfirmed = origin == "practice" and saved["status"] == "withdrawn" and db.execute(
+            """SELECT 1 FROM learning_history h JOIN learning a
+               ON h.memory_id=a.id AND h.revision=a.revision
+               WHERE a.id=? AND h.actor_id IS NULL""", (saved["id"],)).fetchone()
+        if not reconfirmed and (saved["body"] == text or saved["status"] in ("dismissed","approved","withdrawn")):
             return
         # A corrected reply must not continue to influence future tasks via the old version.
         invalidate(db, "memory:" + saved["id"])
@@ -120,6 +158,7 @@ def _learn(db,source_type,sid):
     else:
         row = db.execute("SELECT * FROM reports WHERE id=?",(sid,)).fetchone()
         if row and row["status"] == "superseded":
+            _retire_report(db, sid)
             for rec in db.execute("""SELECT id FROM learning WHERE source_type='report'
                                    AND source_id=? AND status IN ('current','pending')""",(sid,)).fetchall():
                 _change(db,rec[0],"withdrawn",None,None)
@@ -166,7 +205,9 @@ def _change(db,mid,state,text,uid,rule=None):
         original = db.execute("SELECT source_type,source_id,kind FROM learning WHERE id=?", (mid,)).fetchone()
         if original[0]=="report" and original[2]=="fact":
             db.execute("INSERT OR IGNORE INTO kb_changes VALUES('report',?)",(original[1],))
-            invalidate(db,"report:"+original[1])
+            _retire_report(db, original[1])
+        elif original[0]=="report" and original[2]=="feedback":
+            invalidate(db, "report:" + original[1])
         if original[0]=="reply" and original[2]=="feedback":
             db.execute("""WITH RECURSIVE replies(id) AS (
                 SELECT task_id FROM task_links WHERE parent_id=?
