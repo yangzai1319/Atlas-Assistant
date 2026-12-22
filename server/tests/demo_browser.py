@@ -6,6 +6,8 @@ sys.path.insert(0,str(root))
 from app.demo import create_app
 async def mock(request):
     payload=json.loads(request.content)
+    if request.url.path == "/steer":
+        return httpx.Response(200,json={"ok": True})
     if '保持运行' in payload['prompt']:
         await asyncio.sleep(18)
     names=dict(weekly='周报',knowledge='知识',project='项目',literature='文献',paper='论文',presentation='汇报',admin='事务')
@@ -14,7 +16,8 @@ async def mock(request):
         label=names[domain]+'助手'
         for text in ['已委派'+label,label+'已完成']:
             lines.append(dict(type='progress',agent=domain,text=text))
-    lines.append(dict(type='result',agent='main',text='**离线预览**\n\n1. 核对本周实验记录与样本数量。\n2. 区分观察结果与仍需验证的假设。\n3. 补充下一步的对照条件。'))
+    lines.append(dict(type='result',agent='main',text='**离线预览**\n\n1. 核对本周实验记录与样本数量。\n2. 区分观察结果与仍需验证的假设。\n3. 补充下一步的对照条件。\n\n|核查项|样本|\n|---|---|\n|对照组|$n=3$|\n\n```python\nprint(3)\n```'))
+    lines[-1]['text'] += '\n\n' + r'行内 \(x^2\) 和公式 \[y=2x\] 以及示例 `$HOME$`'
     return httpx.Response(200,text=''.join(json.dumps(line)+'\n' for line in lines))
 with tempfile.TemporaryDirectory() as temp:
     os.environ.update(ATLAS_STATIC_DIR=str(root.parent/'client'/'dist'),ATLAS_ACCESS_HASH=hashlib.sha256(b'offline-access').hexdigest(),ATLAS_TEACHER_HASH=hashlib.sha256(b'offline-invite').hexdigest(),ATLAS_RUNNER_MODE='mock',ATLAS_RUNNER_TOKEN=secrets.token_urlsafe(34))

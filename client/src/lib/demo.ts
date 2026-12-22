@@ -1,9 +1,20 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauriRuntime } from "./api";
+import type { ResearchState } from "./demoProjects";
 
-export type Person = { id: string; name: string; role: "teacher" | "student" | "pending" | "revoked" };
+export type Person = { id: string; name: string; username?: string | null; role: "teacher" | "student" | "pending" | "revoked" };
 export type Member = Person & { project_ids: string[] };
+export type MemoryItem = {
+  id: string; project_id: string; owner_id: string; owner_name: string;
+  source_type: "reply" | "report" | "practice"; source_id: string; rule_id: string | null;
+  kind: "fact" | "feedback" | "preference" | "suggestion";
+  title: string; body: string; revision: number; updated_at: string;
+  status: "current" | "pending" | "approved" | "dismissed" | "withdrawn";
+};
+export type Material = {
+  title: string; body: string; project_id: string | null; ref?: string; version?: number;
+};
 export type Note = {
   id: string;
   title: string;
@@ -30,6 +41,13 @@ export type Task = {
   sources: { id: string; text: string }[];
   rule_version: number | null;
   unavailable: boolean;
+  private: boolean;
+  direct: boolean;
+  domains: string[];
+  briefing: string | null;
+  steers: { prompt: string; status: string }[];
+  remarks: string | null;
+  evidence: { label: string; ref: string; kind: string; title: string; excerpt: string; version: number }[];
   request_id: string;
   project_id: string | null;
   owner_id: string;
@@ -40,7 +58,7 @@ export type Task = {
   progress: string[];
   reply: string;
   created_at: string;
-  status: "queued" | "running" | "done" | "failed" | "review" | "answered" | "cancelled";
+  status: "queued" | "running" | "done" | "failed" | "draft" | "review" | "answered" | "cancelled";
 };
 export type Report = {
   id: string;
@@ -71,13 +89,21 @@ export type DemoState = {
   archived_plans: Plan[];
   notes: Note[];
   shares: { id: string; project_id: string; text: string }[];
+  memory: {
+    items: MemoryItem[];
+    preferences: (DemoState["preferences"] & {created_at: string})[];
+  };
+  knowledge: { indexed: number; kinds: Record<string, string> };
+  research: ResearchState;
+  literature: { enabled: boolean; subscriptions: { id: string; project_id: string | null; query: string; paused: boolean; due: number; attempted_at: number | null; checked_at: number | null; error: string | null; new_count: number | null; skipped: number }[] };
   rules: {
     id: string;
     project_id: string;
     text: string;
     status: "pending" | "active" | "retired";
     version: number;
-    source_id: string;
+    source_id: string | null;
+    family: string;
   }[];
 };
 export type Session = { server: string; token: string; memberId?: string };
@@ -279,13 +305,14 @@ export function useDemo(session: Session, lock: (reason: string) => void) {
     };
   }, [live, refresh, session]);
   useEffect(() => {
-    const timer = window.setInterval(refresh, live && streaming && !error ? 30000 : 4000);
+    const active = data?.tasks.some(t => t.owner_id === data.me.id && ["queued", "running"].includes(t.status));
+    const timer = window.setInterval(refresh, active ? 2500 : live && streaming && !error ? 30000 : 4000);
     return () => clearInterval(timer);
-  }, [refresh, live, streaming, error]);
+  }, [refresh, live, streaming, error, data]);
   const mutate: Mutate = async (path, body) => {
     try {
       const result = await request(session, path, body);
-      void refresh();
+      if (path !== "knowledge" && !path.endsWith("/history") && !path.endsWith("/source")) void refresh();
       return result;
     } catch (e) {
       if (e instanceof Expired) lock(message(e));

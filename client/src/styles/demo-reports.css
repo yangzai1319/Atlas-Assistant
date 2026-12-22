@@ -1,0 +1,99 @@
+.report-review, .demo-report, .report-form {
+  overflow-wrap: anywhere;
+}
+
+.report-structured dd p + p {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--demo-line);
+}
+
+.report-structured {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--demo-line);
+  border-radius: 10px;
+  background: var(--color-paper);
+}
+
+.report-structured summary {
+  color: var(--color-accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.report-quick-view,
+.report-structured dd,
+.report-precheck-adopt p {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+.report-structured dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.report-structured dl > div {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr);
+  gap: 10px;
+}
+
+.report-structured dt {
+  color: var(--color-muted);
+}
+
+.report-structured dd {
+  margin: 0;
+}
+
+.report-structured small,
+.report-attachments .field-label {
+  color: var(--color-muted);
+}
+
+.report-attachments {
+  display: grid;
+  gap: 8px;
+}
+
+.attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attachment-button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.report-precheck-adopt {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--color-accent-soft);
+}
+
+.checkbox-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.checkbox-line input {
+  flex: none;
+  margin-top: 3px;
+}
+
+@media (max-width: 560px) {
+  .report-structured dl > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

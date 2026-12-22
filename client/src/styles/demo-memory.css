@@ -1,0 +1,246 @@
+.demo-learning {
+  max-width: 1056px;
+  margin-inline: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.demo-learning :is(.learning-tabs, .learning-tools, .learning-line, .learning-meta,
+  .learning-controls, .learning-decisions, .learning-pref-row) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.demo-learning .learning-tabs {
+  border-bottom: 1px solid var(--demo-line);
+  padding-bottom: 8px;
+  gap: 4px;
+}
+
+.demo-learning .learning-tabs .btn {
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
+
+.demo-learning .learning-tabs .btn[aria-pressed="true"],
+.demo-learning .learning-kind {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.demo-learning .learning-tabs span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-learning .learning-tools {
+  margin: 20px 0 4px;
+  gap: 12px;
+}
+
+.demo-learning .learning-search {
+  flex: 1 1 210px;
+  position: relative;
+  min-width: 0;
+}
+
+.demo-learning .learning-search svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.demo-learning .learning-search .input {
+  width: 100%;
+  padding-left: 36px;
+}
+
+.demo-learning .learning-tools .select {
+  width: auto;
+  max-width: 100%;
+}
+
+.demo-learning .learning-entry,
+.demo-learning .learning-pref-row {
+  padding-block: 22px;
+  border-bottom: 1px solid var(--demo-line);
+}
+
+.demo-learning .learning-line,
+.demo-learning .learning-meta,
+.demo-learning small {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.demo-learning .learning-meta {
+  min-width: 0;
+  gap: 3px 10px;
+}
+
+.demo-learning .learning-meta span + span {
+  border-left: 1px solid var(--demo-line);
+  padding-left: 10px;
+}
+
+.demo-learning .learning-kind {
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 2px 8px;
+  font-weight: 500;
+}
+
+.demo-learning .learning-line time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-learning .learning-entry h2 {
+  display: block;
+  line-height: 1.55;
+  margin: 12px 0 6px;
+}
+
+.demo-learning .learning-body {
+  white-space: pre-wrap;
+  color: var(--color-ink-2);
+  line-height: 1.75;
+  max-width: 78ch;
+}
+
+.demo-learning .learning-controls {
+  margin-top: 12px;
+  gap: 4px;
+}
+
+.demo-learning .learning-controls .btn {
+  font-size: 13px;
+  padding-inline: 9px;
+}
+
+.demo-learning .learning-decisions {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.demo-learning .learning-empty {
+  text-align: center;
+  padding: 48px 12px;
+  color: var(--color-muted);
+  line-height: 1.7;
+}
+
+.demo-learning .learning-notice,
+.demo-learning .learning-warning {
+  padding: 12px 14px;
+  line-height: 1.65;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+.demo-learning .learning-notice {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+  margin-top: 16px;
+}
+
+.demo-learning .learning-warning {
+  background: var(--demo-wash);
+  color: var(--demo-warn);
+}
+
+.demo-learning .learning-dialog {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.demo-learning .learning-dialog .textarea {
+  width: 100%;
+  min-height: 144px;
+  resize: vertical;
+  line-height: 1.65;
+}
+
+.demo-learning .learning-dialog [role="alert"] {
+  color: var(--color-bad);
+}
+
+.demo-learning .learning-dialog summary {
+  color: var(--color-accent);
+  cursor: pointer;
+  font-size: 14px;
+  padding-block: 6px;
+}
+
+.demo-learning .learning-version {
+  border-top: 1px solid var(--demo-line);
+  padding-top: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  justify-items: start;
+}
+
+.demo-learning .learning-active {
+  background: var(--color-paper);
+  padding: 18px 20px;
+  margin: 24px 0 28px;
+  border-radius: 10px;
+}
+
+.demo-learning .learning-pref {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.demo-learning .learning-pref-row {
+  justify-content: space-between;
+  padding-block: 14px;
+}
+
+@media (max-width: 760px) {
+  .demo-learning .learning-tabs .btn {
+    padding-inline: 8px;
+    font-size: 13px;
+    gap: 5px;
+  }
+
+  .demo-learning .learning-tools {
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .demo-learning .learning-tools .select {
+    flex-grow: 1;
+  }
+
+  .demo-learning .learning-line time {
+    margin-left: 0;
+    font-size: 12px;
+  }
+
+  .demo-learning .learning-entry {
+    padding-block: 16px;
+  }
+
+  .demo-learning .learning-controls .learning-decisions {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+
+  .demo-learning .learning-controls .btn {
+    padding-inline: 7px;
+  }
+
+  .demo-learning .learning-dialog .btn {
+    white-space: normal;
+    max-width: 100%;
+  }
+}

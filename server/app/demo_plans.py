@@ -76,7 +76,9 @@ _PROJECT = """(p.project_id IS NULL OR EXISTS (
 _SOURCE = """(p.source_id IS NULL OR EXISTS (
     SELECT 1 FROM tasks t JOIN task_links l ON l.task_id=t.id
     WHERE t.id=p.source_id AND t.project_id IS p.project_id AND l.unavailable=0
-      AND (t.owner_id=:uid OR (:role='teacher' AND t.project_id IS NOT NULL))
+      AND (t.owner_id=:uid OR (:role='teacher' AND t.project_id IS NOT NULL
+           AND t.status NOT IN ('draft','queued','running','cancelled')
+           AND NOT EXISTS (SELECT 1 FROM task_routes r WHERE r.task_id=t.id AND r.private=1)))
 ))"""
 _VISIBLE = f"""p.owner_id=:uid AND p.archived=:archived AND :role IN ('teacher','student')
                AND {_PROJECT} AND {_SOURCE}"""

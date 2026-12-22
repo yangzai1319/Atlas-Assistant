@@ -4,8 +4,8 @@ web_search = "disabled"
 
 [model_providers.magpie]
 name = "Magpie"
-base_url = "http://magpie:3425/v1"
-env_key = "MAGPIE_API_KEY"
+base_url = "http://127.0.0.1:3478/v1"
+requires_openai_auth = false
 wire_api = "responses"
 request_max_retries = 0
 stream_max_retries = 0

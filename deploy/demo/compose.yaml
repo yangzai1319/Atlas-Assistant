@@ -32,6 +32,8 @@ services:
     environment:
       <<: *python
       ATLAS_STATIC_DIR: /client
+      ATLAS_MAX_STUDENT_RUNTIMES: "8"
+      ATLAS_PROVISION: "1"
     volumes:
       - ../../db:/data:Z
       - ../../runtime/site-packages:/packages:ro,z
@@ -47,21 +49,38 @@ services:
 
   runner:
     <<: *runtime
-    mem_limit: 1792m
-    memswap_limit: 1792m
+    mem_limit: 384m
+    memswap_limit: 384m
     networks: [tasks, inference]
     env_file: ["../../conf/runner.env", "../../conf/provider.env"]
     environment:
       <<: *python
-      CODEX_HOME: /opt/atlas-codex
+      ATLAS_ISOLATED: "1"
+      ATLAS_STUDENT_ROOT: /students
+      ATLAS_MAX_STUDENT_RUNTIMES: "8"
       ATLAS_MODEL: ${ATLAS_MODEL:-group/atlas}
       ATLAS_MODEL_CHECK_URL: http://magpie:3425/v1/models
     volumes:
       - ../../runtime/site-packages:/packages:ro,z
-      - ../../runtime/codex:/usr/local/bin/codex:ro,z
-      - ./config.toml:/opt/atlas-codex/config.toml:ro,z
+      - ../../launch:/launch:z
+      - ../../students:/students:z
       - ./app:/service/app:ro,z
     command: ["python", "-m", "uvicorn", "app.demo_runner:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log", "--timeout-graceful-shutdown", "5"]
+
+  model-relay:
+    <<: *runtime
+    mem_limit: 384m
+    memswap_limit: 384m
+    networks: [inference]
+    env_file: ["../../conf/provider.env"]
+    environment:
+      <<: *python
+      ATLAS_MODEL: ${ATLAS_MODEL:-group/atlas}
+    volumes:
+      - ../../runtime/site-packages:/packages:ro,z
+      - ./app:/service/app:ro,z
+      - ../../relay:/relay:z
+    command: ["python", "-m", "uvicorn", "app.demo_proxy:app", "--uds", "/relay/model.sock", "--no-access-log"]
 
   magpie:
     <<: *runtime

@@ -73,7 +73,9 @@ _PROJECT = """(n.project_id IS NULL OR EXISTS (
 _SOURCE = """(n.source_id IS NULL OR EXISTS (
     SELECT 1 FROM tasks t JOIN task_links l ON l.task_id=t.id
     WHERE t.id=n.source_id AND t.project_id IS n.project_id AND l.unavailable=0
-      AND (t.owner_id=:uid OR (:role='teacher' AND t.project_id IS NOT NULL))
+      AND (t.owner_id=:uid OR (:role='teacher' AND t.project_id IS NOT NULL
+           AND t.status NOT IN ('draft','queued','running','cancelled')
+           AND NOT EXISTS (SELECT 1 FROM task_routes r WHERE r.task_id=t.id AND r.private=1)))
       AND NOT EXISTS (
           SELECT 1 FROM json_each(l.source_ids) ref
           WHERE NOT EXISTS (

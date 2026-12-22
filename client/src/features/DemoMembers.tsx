@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Clipboard, FilePlus2, Link2, Clock3, Plus, UserPlus } from "lucide-react";
+import { Check, Clipboard, FilePlus2, Link2, Clock3, KeyRound, Plus, UserPlus } from "lucide-react";
 import { Dialog } from "../components/Dialog";
 import { message, type DemoState, type Member, type Mutate } from "../lib/demo";
 
@@ -34,10 +34,13 @@ function ProjectChecks({
 }
 
 function MemberRow({ member, data, mutate }: Panel & { member: Member }) {
+  const username = (member as Member & { username?: string | null }).username;
   const [ids, setIds] = useState(member.project_ids);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [reset, setReset] = useState<{ code: string; expires: number }>();
+  const [resetCopied, setResetCopied] = useState(false);
   const dirty =
     ids.length !== member.project_ids.length || ids.some((id) => !member.project_ids.includes(id));
   async function save(next: string[]) {
@@ -54,7 +57,10 @@ function MemberRow({ member, data, mutate }: Panel & { member: Member }) {
   }
   return (
     <div className="demo-member">
-      <strong>{member.name}</strong>
+      <strong>
+        {member.name}
+        {username && <small className="demo-member-username">@{username}</small>}
+      </strong>
       {member.role === "student" ? (
         <>
           <ProjectChecks projects={data.projects} {...{ ids, setIds, disabled: busy }} />
@@ -74,6 +80,28 @@ function MemberRow({ member, data, mutate }: Panel & { member: Member }) {
             >
               撤销授权
             </button>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                setResetCopied(false);
+                try {
+                  const result = await mutate("members/" + member.id + "/reset-code", {}) as {
+                    code: string; expires: number;
+                  };
+                  setReset(result);
+                } catch (e) {
+                  setError(message(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <KeyRound size={15} />
+              生成重置码
+            </button>
           </div>
           {confirm && (
             <Dialog title="撤销授权" busy={busy} close={() => setConfirm(false)}>
@@ -92,6 +120,37 @@ function MemberRow({ member, data, mutate }: Panel & { member: Member }) {
             </Dialog>
           )}
           {!confirm && error && <p role="alert">{error}</p>}
+          {reset && (
+            <Dialog title="学生密码重置码" busy={busy} close={() => setReset(undefined)}>
+              <div className="project-fields demo-reset-code">
+                <p>请先核对学生身份，再把下面的重置码通过安全渠道交给本人。</p>
+                <output aria-label="学生重置码">{reset.code}</output>
+                <small>
+                  仅本次显示，{new Date(reset.expires * 1000).toLocaleTimeString("zh-CN", {
+                    hour: "2-digit", minute: "2-digit",
+                  })} 前有效。生成新码会让旧码立即失效。
+                </small>
+                {error && <p role="alert">{error}</p>}
+                <div className="action-row">
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(reset.code);
+                        setResetCopied(true);
+                      } catch {
+                        setError("复制失败，请手动选择重置码。");
+                      }
+                    }}
+                  >
+                    {resetCopied ? <Check size={16} /> : <Clipboard size={16} />}
+                    {resetCopied ? "已复制" : "复制重置码"}
+                  </button>
+                  <button className="btn btn--primary" onClick={() => setReset(undefined)}>完成</button>
+                </div>
+              </div>
+            </Dialog>
+          )}
         </>
       ) : (
         <small>{member.role === "revoked" ? "已撤销" : member.role === "teacher" ? "教师" : "未授权"}</small>

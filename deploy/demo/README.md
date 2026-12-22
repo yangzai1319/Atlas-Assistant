@@ -2,7 +2,7 @@
 
 日常操作与数据边界见[线上研究助手](../../docs/ATLAS-ONLINE.md)。代码和部署目录继续沿用 demo 名称。
 
-独立网关使用 SQLite 和单进程队列。执行器通过 Codex CLI 0.179.0 调用 Magpie，主代理和领域子代理默认使用 medium。部署前核对磁盘挂载、CPU 亲和性、systemd slice 和现有作业。示例中三个服务的内存上限合计 3 GiB。
+独立网关使用 SQLite，按账号并发处理，最多同时运行 8 个账号。同一学生在同课题、同模式普通任务进行中发来的补充要求通过 turn/steer 引导本轮。执行器通过 Codex CLI 0.179.0 调用 Magpie，主代理和领域子代理默认使用 medium。部署前核对磁盘挂载、CPU 亲和性、systemd slice 和现有作业。固定服务的内存上限合计 2 GiB，每个临时执行容器最多 896 MiB，8 个执行容器合计最多 7 GiB。
 
 ## 发布目录
 
@@ -12,6 +12,14 @@
 - runtime/ 保存经过校验的 Linux codex、magpie 和 site-packages/。使用 python:3.12-slim 安装 fastapi==0.168.3、uvicorn==0.58.0、httpx==0.29.0 和 pydantic==2.14.4 到该目录。启动时使用同一镜像。
 - db/ 和 magpie-home/ 由容器 UID 10001 读写。初始化时在独立 HOME 下运行 magpie lan on 和 magpie gateway-key add atlas-runner。只将输出写入私密配置。Magpie 原生控制台设置模型路由组 atlas，可通过 ATLAS_MODEL 指定其他路由。
 - conf/ 权限 0700，文件权限 0600。login.env 保存 ATLAS_ACCESS_HASH、ATLAS_TEACHER_HASH 两个独立高熵随机串的 SHA-256 十六进制摘要。runner.env 保存单独的 ATLAS_RUNNER_TOKEN。provider.env 保存 MAGPIE_API_KEY。web.env 保存随机的 MAGPIE_WEB_KEY。admin.hash 保存独立管理密码的 Caddy bcrypt 摘要。避免打印 Compose 展开配置或完整容器环境。
+
+## 学生空间与任务执行
+
+注册时由执行器创建 students/ 下的账号目录。每个账号按课题与任务域保留独立的原生线程、工作目录和 Codex 记忆。学生默认自动模式固定为同一线程。资料撤回后停用依赖该资料的线程及其后续结果。备份必须涵盖 db/ 与 students/，两者按同一时间点恢复。
+
+发布脚本管理 atlas-demo-workers.service，固定启动器只接受两个十六进制目录标识。每轮启动一个无外网、非特权、只挂载本人对应任务目录的容器。Codex 在容器内使用完全访问和免命令审批，按原生阈值自动压缩。宿主机 Docker 控制接口、网关数据库、模型密钥留在容器外。模型只通过 relay/ 下的 Unix 套接字访问指定路由。launch/ 和 relay/ 为运行时目录。挂载生产 db/ 时保留 SELinux 私有标签，临时验收请用现有网关容器的 exec 和独立临时库。
+
+如需启用公开文献检索，在网关私有环境文件配置 ATLAS_LITERATURE_URL，对应公开文献服务的 works 端点。仅主动输入的公开检索词会用于检索和订阅。
 
 ## 上线和验收
 
@@ -55,9 +63,9 @@ ops="conf/ops-$RELEASE"
 ATLAS_VERIFY_SCRIPT="$ops/check_workflow.py" bash "$ops/publish.sh" "$PREVIOUS" "$RELEASE"
 ```
 
-脚本锁定发布，核对 current、Compose 一致性、队列和 SQLite 备份完整性。只更新网关，执行器或模型配置变化时同时更新执行器。保留旧页面依赖的静态资源。就绪检查、模型路由或临时库业务验收出错时，脚本尝试恢复上一版容器。通过后切换 current。若中断，先核对指针和实际容器挂载，沿用已留存的目录进行诊断，重试使用新版本号。
+脚本锁定发布，核对 current、Compose 一致性、队列和 SQLite 备份完整性。更新网关、执行器、模型中继和固定启动器，保留模型供应商服务。保留旧页面依赖的静态资源。就绪检查、模型路由或临时库业务验收出错时，脚本尝试恢复上一版容器。通过后切换 current。若中断，先核对指针和实际容器挂载，沿用已留存的目录进行诊断，重试使用新版本号。
 
-check_workflow.py 使用临时身份和临时库检查原教师激活后双设备登录、会话撤销、偏好同步、学生邀请、私有计划与笔记、周报修订和确认。默认跳过真实推理。只有显式传入 --live 才会提交一条合成周报任务。发布完成后，在保留本次干净构建的本机运行以下只读检查。
+check_workflow.py 使用临时身份和临时库检查原教师激活后双设备登录、会话撤销、偏好同步、学生邀请、私有计划与笔记、周报修订和确认。默认跳过真实推理。显式传入 --live 会提交两名合成学生的两轮问答和一条周报任务。发布完成后，在保留本次干净构建的本机运行以下只读检查。
 
 ```powershell
 python deploy/demo/verify_public.py $Origin
@@ -65,4 +73,4 @@ python deploy/demo/verify_public.py $Origin
 
 $Origin 为 HTTPS 根地址。检查分别覆盖网关模式、匿名业务和控制台拒绝访问、首页引用版本、入口及工作台资源字节。边缘代理可向 HTML 追加动态脚本。另用全新浏览器检查师生入口，并核对正式库与备份中的原有记录。站点探针不使用真实身份。
 
-先确认没有排队或正在执行的任务，使用 SQLite 在线备份并检查 quick_check。为每版建立独立发布目录，按需执行 docker compose up -d --no-build --no-deps runner gateway。等待两个服务分别就绪，验收后切换 current 指针。保持 Magpie、数据库和凭据目录不变。回退时从上一发布目录重复同一操作并检查数据库兼容性。保留上线后的新记录。撤销首次站点配置时先核对其他站点的后续改动，仅移除本站点的导入，校验后热加载。
+先确认没有排队或正在执行的任务，使用 SQLite 在线备份并检查 quick_check。为每版建立独立发布目录，按发布脚本同步切换启动器、模型中继、执行器和网关。等待服务分别就绪，验收后切换 current 指针。保持 Magpie、数据库和凭据目录不变。回退时从上一发布目录重复同一操作并检查数据库兼容性。保留上线后的新记录。撤销首次站点配置时先核对其他站点的后续改动，仅移除本站点的导入，校验后热加载。

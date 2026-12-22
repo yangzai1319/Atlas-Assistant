@@ -8,7 +8,15 @@ assert(Number.isInteger(port) && port > 1024 && port < 65536);
 const base = "http://127.0.0.1:" + port;
 const dir = process.env.ATLAS_SCREEN_DIR;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const click = async (page, name) => button(page, name).first().click();
+const click = async (page, name) => {
+  if (!await button(page, name).first().isVisible()) {
+    if (["存为笔记","加入计划","选择性共享","提议规则"].includes(name))
+      await button(page,"更多操作").first().click();
+    else if (["个人资料库","个人计划","课题共享","成员与邀请","持续学习","课题规则","公开文献"].includes(name) &&
+        await button(page, "更多").isVisible()) await button(page, "更多").click();
+  }
+  await button(page, name).first().click();
+};
 const see = async (page, name) => page.getByText(name, { exact: true }).first().waitFor({ state: "visible" });
 const dialog = (page) => page.getByRole("dialog");
 const errors = [];
@@ -169,6 +177,16 @@ async function main() {
     const input = s.getByLabel("任务内容");
     await input.fill("请解释实验中的对照组");
     await click(s, "开始任务");
+    const answer = s.locator(".demo-task").filter({hasText: "请解释实验中的对照组"}).first();
+    await answer.locator(".rich-md table .katex").first().waitFor();
+    assert.equal(await answer.locator(".rich-md .katex").count(),3);
+    assert.equal(await answer.locator(".rich-md .katex-display").count(),1);
+    await see(answer,"$HOME$");
+    await answer.locator(".rich-md pre code").first().waitFor();
+    await click(answer, "查看纯文本");
+    assert.match(await answer.locator(".demo-plain").innerText(), /print\(3\)/);
+    await click(answer, "格式化阅读");
+    await snap(s,"answer");
     await click(s.locator(".demo-task").filter({hasText: "请解释实验中的对照组"}), "继续追问");
     await click(s, "复核证据");
     assert.match(await input.inputValue(), /核对数字和引用/);
@@ -207,6 +225,7 @@ async function main() {
     await input.fill("");
     console.log("PASS plan, calendar export, archive, restore, save note, reuse");
     await click(t, "工作台");
+    await click(t, "学生咨询");
     await see(t, "如何整理观察记录？");
     await click(t.locator(".demo-task").filter({hasText:"如何整理观察记录？"}).first(), "选择性共享");
     await dialog(t).locator("textarea").fill("对照组记录应包含测量条件与样本量。");
@@ -214,6 +233,7 @@ async function main() {
     await click(s, "课题共享");
     await see(s, "对照组记录应包含测量条件与样本量。");
     await click(s, "工作台");
+    await s.getByLabel("切换课题").selectOption({label:"材料可靠性研究"});
     await input.fill("根据共享资料整理要点");
     await click(s, "开始任务");
     await s.locator(".demo-ref").first().waitFor();
@@ -222,6 +242,7 @@ async function main() {
     await see(s, "资料已撤回");
     await input.fill("申请使用设备");
     await click(s, "开始任务");
+    await click(s,"确认提交教师");
     await see(s, "已提交教师确认。");
     await click(t, "工作台");
     await click(t.locator(".demo-task").filter({hasText: "申请使用设备"}), "复核回复");
@@ -230,6 +251,10 @@ async function main() {
     await see(s, "请先提供时间安排。");
     await input.fill("保持运行");
     await click(s, "开始任务");
+    await input.fill("请先解释样本量");
+    await click(s, "补充要求");
+    await see(s, "已引导 · 请先解释样本量");
+    assert.equal(await s.locator('.demo-task[data-status="running"]').count(),1);
     await click(s, "停止任务");
     await see(s, "已停止任务。");
     await snap(t, "tasks");

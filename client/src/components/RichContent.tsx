@@ -17,24 +17,21 @@ function escapeHtml(raw: string): string {
 }
 
 function renderScientificMarkdown(source: string, localOnly: boolean): string {
-  // 1. Replace block math $$...$$ and inline math $...$ before Markdown parsing
+  // Match code before math so shell variables and TeX examples remain literal.
   const mathTokens: string[] = [];
+  let prefix = "ATLASMATHTOKEN";
+  while (source.includes(prefix)) prefix += "X";
   const stash = (rendered: string): string => {
     const idx = mathTokens.push(rendered) - 1;
-    return `ATLASMATHTOKEN${idx}END`;
+    return prefix + idx + "END";
   };
 
-  let prepared = source.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) => {
+  const delimiters = /(`{3,}|~{3,})[\s\S]*?\1|(`+)[^\n]*?\2|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)|\$\$([\s\S]+?)\$\$|(?<![\\$])\$([^$\n]+?)\$(?!\$)/g;
+  const prepared = source.replace(delimiters, (raw, fence, code, bracket, paren, block, inline) => {
+    if (fence || code) return raw;
+    const expr: string = bracket ?? paren ?? block ?? inline;
     try {
-      return stash(katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false }));
-    } catch {
-      return stash(`<code>${escapeHtml(expr)}</code>`);
-    }
-  });
-
-  prepared = prepared.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (_m, expr: string) => {
-    try {
-      return stash(katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false }));
+      return stash(katex.renderToString(expr.trim(), { displayMode: !!(bracket || block), throwOnError: false, maxSize: 30 }));
     } catch {
       return stash(`<code>${escapeHtml(expr)}</code>`);
     }
@@ -50,9 +47,8 @@ function renderScientificMarkdown(source: string, localOnly: boolean): string {
   let html = marked.parse(prepared, { renderer, gfm: true, breaks: true }) as string;
 
   // 3. Restore rendered KaTeX fragments
-  mathTokens.forEach((frag, idx) => {
-    html = html.replaceAll(`ATLASMATHTOKEN${idx}END`, frag);
-  });
+  html = html.replace(new RegExp(prefix + "([0-9]+)END", "g"), (raw, idx) => mathTokens[Number(idx)] ?? raw);
+  if (localOnly && !html.replace(/<[^>]+>/g, "").trim()) return "<pre>" + escapeHtml(source) + "</pre>";
   return html;
 }
 

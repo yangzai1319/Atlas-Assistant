@@ -19,12 +19,14 @@ def plans():
         CREATE TABLE membership(member_id TEXT, project_id TEXT);
         CREATE TABLE tasks(id TEXT PRIMARY KEY, owner_id TEXT, project_id TEXT);
         CREATE TABLE task_links(task_id TEXT PRIMARY KEY, unavailable INTEGER);
+        CREATE TABLE task_routes(task_id TEXT PRIMARY KEY, private INTEGER);
         INSERT INTO members VALUES ('a','student'),('b','student'),('t','teacher');
         INSERT INTO projects VALUES ('p'), ('q');
         INSERT INTO membership VALUES ('a','p'), ('b','p');
         INSERT INTO tasks VALUES ('a1','a','p'), ('b1','b','p'), ('private','a',NULL),
                                  ('other','a','q'), ('old','a','p'), ('removed','a','p');
         INSERT INTO task_links SELECT id, id='removed' FROM tasks WHERE id!='old';
+        ALTER TABLE tasks ADD COLUMN status TEXT DEFAULT 'done';
     """)
     init_plans(db)
     user = {"id": "a", "role": "student"}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { Component, lazy, Suspense, useRef, useState } from "react";
 import {
   Check,
   FileText,
@@ -21,6 +21,8 @@ import {
   Layers,
   Inbox,
   MessageSquare,
+  Ellipsis,
+  BrainCircuit,
   RotateCcw,
   Presentation,
   Share2,
@@ -31,7 +33,7 @@ import {
 } from "lucide-react";
 import { AutoTextarea } from "../components/AutoTextarea";
 import { Dialog } from "../components/Dialog";
-import { message, requestId, type DemoState, type Mutate, type Task, type Note } from "../lib/demo";
+import { message, requestId, type DemoState, type Mutate, type Task, type Material } from "../lib/demo";
 
 import DemoMembers from "./DemoMembers";
 import DemoPlans, { PlanEditor } from "./DemoPlans";
@@ -39,6 +41,10 @@ import DemoReports from "./DemoReports";
 import DemoImport from "./DemoImport";
 import DemoNotes, { NoteEditor } from "./DemoNotes";
 import DemoPreferences from "./DemoPreferences";
+import DemoKnowledge from "./DemoKnowledge";
+import DemoMemory from "./DemoMemory";
+import DemoProjects, { ProjectBrief } from "./DemoProjects";
+import DemoLiterature from "./DemoLiterature";
 import { desktop } from "../lib/demo";
 const RichContent = lazy(() => import("../components/RichContent").then((m) => ({ default: m.RichContent })));
 
@@ -54,9 +60,10 @@ const domains = {
   knowledge: "知识管理",
   admin: "行政办公",
 };
-const personal = ["paper", "literature", "knowledge", "admin"];
+const personal = ["auto", "paper", "literature", "knowledge", "admin"];
 const statuses = {
-  queued: "排队中",
+  queued: "正在启动",
+  draft: "请示草稿",
   running: "处理中",
   done: "已完成",
   failed: "执行失败",
@@ -66,6 +73,17 @@ const statuses = {
 };
 const actions = { reply: "复核回复", share: "选择性共享", rule: "提议规则" };
 type Action = keyof typeof actions;
+
+class Answer extends Component<{ text: string }, { plain: boolean }> {
+  state = { plain: false };
+  static getDerivedStateFromError() { return { plain: true }; }
+  render() {
+    const raw = <p className="demo-plain">{this.props.text}</p>;
+    return this.state.plain ? raw : <Suspense fallback={raw}>
+      <RichContent localOnly markdown={this.props.text} />
+    </Suspense>;
+  }
+}
 function projectName(data: DemoState, id: string | null) {
   return id ? data.projects.find((project) => project.id === id)?.name || "课题" : "个人";
 }
@@ -154,6 +172,9 @@ const domainIcons: Record<string, LucideIcon> = {
   auto: Layers,
 };
 function TaskCard({ task, data, mutate, ask }: TaskProps) {
+  const [remarks, setRemarks] = useState("");
+  const [more, setMore] = useState(false);
+  const [plain, setPlain] = useState(false);
   const [action, setAction] = useState<Action>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -168,7 +189,7 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
     !!task.project_id &&
     !running &&
     !task.unavailable &&
-    task.status !== "cancelled";
+    !["cancelled", "draft"].includes(task.status);
   const date = new Date(task.created_at);
   const Icon = domainIcons[task.domain] || BookOpen;
   const previous = data.tasks.find((t) => t.id === task.parent_id);
@@ -191,8 +212,16 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
       setError("请选中结果文字后手动复制。");
     }
   }
+  async function confirm() {
+    setBusy(true);
+    setError("");
+    try { await mutate("tasks/" + task.id + "/confirm", { remarks }); }
+    catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  const hasAnswer = !!task.result?.trim() && ["done", "answered"].includes(task.status) && !task.unavailable;
   return (
-    <article className="demo-task">
+    <article className="demo-task" data-status={task.status}>
       <div className="demo-task-head">
         <div>
           <span className={"demo-status demo-status--" + task.status}>
@@ -200,7 +229,8 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
           </span>
           <span className="demo-meta">
             <Icon size={14} />
-            {domains[task.domain as keyof typeof domains] || task.domain}　{project}　{task.owner_name}
+            {(task.domains?.length ? task.domains : [task.domain]).map(d => domains[d as keyof typeof domains] || d).join(" · ")}
+            {" · "}{project} · {task.owner_name}{task.private && " · 仅自己可见"}
           </span>
         </div>
         <time dateTime={task.created_at}>
@@ -224,6 +254,18 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
           <p>{task.prompt}</p>
         </details>
       ) : <h3>{task.prompt}</h3>}
+      {task.steers?.map((step, index) => <div className="demo-origin" key={index}>
+        <CornerDownRight size={14} />
+        <span>{step.status === "sent" ? "已引导" : step.status === "failed" ? "未确认送达" : "正在补充"} · {step.prompt}</span>
+      </div>)}
+      {task.briefing && <section className="demo-brief">
+        <strong>{task.status === "draft" ? "拟提交给教师的请示" : "学生请示"}</strong>
+        <p>{task.briefing}</p>
+        {task.remarks && <p>补充说明 · {task.remarks}</p>}
+      </section>}
+      {running && <p className="demo-running" role="status">
+        {task.status === "queued" ? "正在连接助手…" : "正在整理回答，完成后会在这里显示。"}
+      </p>}
       {!!task.meeting_reports?.length && (
         <details className="demo-ref">
           <summary>组会周报来源（{task.meeting_reports.length}）</summary>
@@ -245,19 +287,30 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
           </ol>
         </details>
       )}
+      {task.status === "done" && !task.result?.trim() && <p role="alert">没有收到可显示的正文，请刷新或重新提问。</p>}
       {task.result && (
-        <div className="demo-result">
+        <div className="demo-result" aria-live="polite">
+          {hasAnswer && <div className="demo-answer-head">
+            <strong>{data.me.role === "student" ? "虚拟李洋 · AI 指导助手" : "Atlas 科研助理"}</strong>
+            <button className="btn subtle" aria-pressed={plain} onClick={() => setPlain(!plain)}>
+              {plain ? "格式化阅读" : "查看纯文本"}
+            </button>
+          </div>}
           {task.status === "failed" ||
           task.status === "cancelled" ||
           task.unavailable ||
-          task.status === "review" ? (
-            <p>{task.result}</p>
+          plain || task.status === "draft" || task.status === "review" ? (
+            <p className="demo-plain">{task.result}</p>
           ) : (
-            <Suspense fallback={<p>{task.result}</p>}>
-              <RichContent localOnly markdown={task.result} />
-            </Suspense>
+            <Answer text={task.result} />
           )}
-          {!task.unavailable && (!!task.sources?.length || !!task.rule_version) && (
+          {task.evidence?.length > 0 && !task.unavailable && <details className="demo-ref">
+            <summary>本次参考资料（{task.evidence.length}）</summary>
+            {task.evidence.map(source => <p key={source.ref}>
+              <strong>[{source.label}] {source.title}</strong><br />{source.excerpt}
+            </p>)}
+          </details>}
+          {!task.unavailable && !task.evidence?.length && (!!task.sources?.length || !!task.rule_version) && (
             <details className="demo-ref">
               <summary>
                 本次参考资料 {task.sources.length > 0 && "（" + task.sources.length + "）"}{" "}
@@ -279,12 +332,21 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
           <p>{task.reply}</p>
         </div>
       )}
+      {own && task.status === "draft" && !task.unavailable && <div className="demo-draft">
+        <label className="field-group">补充说明
+          <textarea className="textarea" maxLength={1600} rows={2} value={remarks} disabled={busy}
+            placeholder="可补充方案、证据或期限" onChange={e => setRemarks(e.target.value)} />
+        </label>
+        <small>确认后，教师将收到你的问题、请示摘要和补充说明。当前尚未提交。</small>
+      </div>}
       {!task.unavailable && (
         <div className="action-row task-actions">
-          {own && (running || task.status === "review") && (
+          {own && task.status === "draft" && <button className="btn btn--primary" disabled={busy}
+            onClick={confirm}>确认提交教师</button>}
+          {own && (running || task.status === "review" || task.status === "draft") && (
             <button className="btn" disabled={busy} onClick={stop}>
               <CircleStop size={15} />
-              {running ? "停止任务" : "撤回申请"}
+              {running ? "停止任务" : task.status === "draft" ? "取消请示" : "撤回申请"}
             </button>
           )}
           {own && ["done", "answered"].includes(task.status) && (
@@ -311,14 +373,14 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
                 <MessageSquare size={15} />
                 {task.reply ? "修改回复" : "复核回复"}
               </button>
-              <button className="btn subtle" onClick={() => setAction("share")}>
+              {more && <button className="btn subtle" onClick={() => setAction("share")}>
                 <Share2 size={15} />
                 选择性共享
-              </button>
-              <button className="btn subtle" onClick={() => setAction("rule")}>
+              </button>}
+              {more && <button className="btn subtle" onClick={() => setAction("rule")}>
                 <ShieldCheck size={15} />
                 提议规则
-              </button>
+              </button>}
               {action && (
                 <TaskAction
                   {...{ task, action, project, mutate }}
@@ -330,23 +392,25 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
               )}
             </>
           )}
-          {task.result && ["answered", "done"].includes(task.status) && (
+          {hasAnswer && (
             <button className="btn subtle" onClick={copy}>
               <Clipboard size={15} />
               复制结果
             </button>
           )}
-          {task.result && ["answered", "done"].includes(task.status) && (
+          {more && hasAnswer && (
             <button className="btn subtle" onClick={() => setNote(true)}>
               <NotebookPen size={15} />存为笔记
             </button>
           )}
-          {["answered", "done"].includes(task.status) && (
+          {more && ["answered", "done"].includes(task.status) && (
             <button className="btn subtle" onClick={() => setPlan(true)}>
               <ListChecks size={15} />
               加入计划
             </button>
           )}
+          {(canManage || hasAnswer || task.status === "answered") && <button className="btn subtle" aria-expanded={more}
+            onClick={() => setMore(!more)}>{more ? "收起操作" : "更多操作"}</button>}
           {notice && <small role="status">{notice}</small>}
           {error && <p role="alert">{error}</p>}
         </div>
@@ -372,23 +436,32 @@ const presets = [
   ["presentation", "准备组会", "根据以下材料拟一份 5 分钟组会汇报提纲，标出需要补充的图表。\n"],
   ["project", "拆解计划", "把以下研究目标拆成按依赖排序的任务，每项给出验收条件。\n"],
 ];
-type ScopeProps = Panel & { projectId: string; navigate: (tab: string) => void; initialNote?: Note };
+type ScopeProps = Panel & { projectId: string; navigate: (tab: string) => void; initialNote?: Material };
 function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   const teacher = data.me.role === "teacher";
   const [project, setProject] = useState(initialNote ? initialNote.project_id || "" : projectId || data.projects[0]?.id || "");
-  const [domain, setDomain] = useState(project ? "auto" : "paper");
-  const [prompt, setPrompt] = useState(initialNote ? "请根据这份笔记梳理重点和下一步。\n\n【" + initialNote.title + "】\n" + initialNote.body : "");
+  const [domain, setDomain] = useState("auto");
+  const [source, setSource] = useState(initialNote?.ref ? initialNote : undefined);
+  const [prompt, setPrompt] = useState(initialNote ? "请根据《" + initialNote.title + "》梳理重点和下一步。" +
+    (initialNote.ref ? "" : "\n\n" + initialNote.body) : "");
+  const [sent, setSent] = useState("");
+  const [advanced, setAdvanced] = useState(false);
   const [parent, setParent] = useState<Task>();
   const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState("all");
+  const defaultFilter = teacher ? "focus" : "all";
+  const [filter, setFilter] = useState(defaultFilter);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(12);
   const input = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ payload: string; id: string } | null>(null);
   const missing = !!project && !data.projects.some((p) => p.id === project);
-  const options = project ? Object.keys(domains) : personal;
+  const options = (project ? Object.keys(domains) : personal).filter(d => teacher || d !== "admin");
+  const current = data.tasks.find(t => t.owner_id === data.me.id && ["running","queued"].includes(t.status));
+  const steering = !teacher && current?.status === "running" && (current.project_id || "") === project &&
+    !current.report_id && !report && !parent && !source && current.domain === domain;
+  const blocked = !!current && !steering;
   const tasks = data.tasks.filter((task) => !projectId || task.project_id === projectId);
   const active = tasks.filter((t) => ["running", "queued"].includes(t.status)).length;
   const review = tasks.filter((t) => t.status === "review").length;
@@ -399,6 +472,8 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   const visible = tasks.filter(
     (t) =>
       (filter === "all" ||
+        (filter === "focus" && (t.owner_id === data.me.id || t.status === "review")) ||
+        (filter === "students" && t.owner_id !== data.me.id) ||
         t.status === filter ||
         (filter === "active" && ["running", "queued"].includes(t.status)) ||
         (filter === "mine" && t.owner_id === data.me.id)) &&
@@ -415,6 +490,8 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   }
   function ask(task: Task, retry = false) {
     setError("");
+    setSource(undefined);
+    setSent("");
     setParent(retry ? undefined : task);
     setProject(task.project_id || "");
     setDomain(task.domain);
@@ -424,7 +501,7 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || missing || !options.includes(domain) || !prompt.trim()) return;
+    if (blocked || busy || missing || !options.includes(domain) || !prompt.trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -434,15 +511,20 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
         prompt: prompt.trim(),
         parent_id: parent?.id || null,
         report_id: report,
+        source_ref: source?.ref || null,
+        source_version: source?.version || null,
+        steer_id: steering ? current?.id : null,
       };
       const payload = JSON.stringify(body);
       if (attempt.current?.payload !== payload) attempt.current = { payload, id: requestId() };
-      await mutate("tasks", { ...body, request_id: attempt.current.id });
+      const result = await mutate("tasks", { ...body, request_id: attempt.current.id }) as { steered?: boolean };
       attempt.current = null;
       setPrompt("");
       setParent(undefined);
       setReport(null);
-      setFilter("all");
+      setSource(undefined);
+      setSent(result.steered ? "已引导当前任务，回答会在原任务中更新。" : "");
+      setFilter(defaultFilter);
       setSearch("");
     } catch (e) {
       setError(message(e));
@@ -453,16 +535,22 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   return (
     <>
       <header className="demo-heading">
-        <h1>{projectId ? projectName(data, projectId) : teacher ? "研究工作台" : "我的研究"}</h1>
+        <h1>{teacher ? projectId ? projectName(data, projectId) : "研究工作台" : "虚拟李洋"}
+          {!teacher && <span className="demo-ai-badge">AI 指导助手</span>}
+        </h1>
         <DemoPreferences data={data} mutate={mutate} />
       </header>
       <div className="demo-desk">
         <div className="demo-work">
           <form className="demo-composer" onSubmit={submit}>
+            {source && <div className="demo-origin">
+              <BookOpen size={15} /><span>引用《{source.title}》</span>
+              <button type="button" className="btn icon" aria-label="移除引用" onClick={() => setSource(undefined)}><X size={16} /></button>
+            </div>}
             {(parent || report) && (
               <div className="demo-origin">
                 <CornerDownRight size={15} />
-                <span>{parent ? "追问　" + parent.prompt.slice(0, 80) : "重新预审周报"}</span>
+                <span>{parent ? "追问 · " + parent.prompt.slice(0, 80) : "重新预审周报"}</span>
                 <button
                   type="button"
                   className="btn icon"
@@ -480,13 +568,14 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
               ref={input}
               className="textarea"
               aria-label="任务内容"
-              placeholder={parent ? "接着上次的回答提问…" : "向 Atlas 提问，或粘贴材料开始分析…"}
+              placeholder={steering ? "补充要求，例如先核对样本量…" : parent ? "接着上次的回答提问…" :
+                teacher ? "向 Atlas 提问，或粘贴材料开始分析…" : "描述你在研究中遇到的问题，或接着上次的讨论…"}
               rows={3}
               required
               value={prompt}
               maxLength={10000}
               disabled={busy}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={(e) => {setPrompt(e.target.value); setSent("");}}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -504,10 +593,10 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
                 aria-label="任务范围"
                 className="select"
                 value={project}
-                disabled={busy || !!parent || !!report || !!projectId}
+                disabled={busy || !!parent || !!report || !!projectId || !!source}
                 onChange={(e) => {
                   setProject(e.target.value);
-                  if (!e.target.value && !personal.includes(domain)) setDomain("paper");
+                  if (!e.target.value && !personal.includes(domain)) setDomain("auto");
                 }}
               >
                 {missing && (
@@ -522,28 +611,33 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
                 ))}
                 <option value="">个人任务</option>
               </select>
-              <select
+              {!advanced ? <button type="button" className="btn subtle demo-mode" title="选择专业助手"
+                disabled={busy || !!parent || !!report} onClick={() => setAdvanced(true)}>
+                <Layers size={15} />{domains[domain as keyof typeof domains]}
+              </button> : <select
                 aria-label="任务类型"
                 className="select"
                 value={domain}
                 disabled={busy || !!parent || !!report}
-                onChange={(e) => setDomain(e.target.value)}
+                onChange={(e) => { setDomain(e.target.value); setAdvanced(false); }}
               >
                 {options.map((id) => (
                   <option key={id} value={id}>
                     {domains[id as keyof typeof domains]}
                   </option>
                 ))}
-              </select>
+              </select>}
               <button
                 title="Ctrl + Enter"
                 className="btn btn--primary"
-                disabled={busy || missing || !prompt.trim()}
+                disabled={busy || missing || !prompt.trim() || blocked}
               >
                 <ArrowUp size={17} />
-                {busy ? "提交中…" : parent ? "追问" : "开始任务"}
+                {busy ? "提交中…" : steering ? "补充要求" : parent ? "追问" : "开始任务"}
               </button>
             </div>
+            {blocked && <small role="status">上一条任务正在处理，输入内容会保留。{!teacher && "切回该任务的课题和助手即可补充要求。"}</small>}
+            {sent && <small role="status">{sent}</small>}
             {error && <p role="alert">{error}</p>}
           </form>
           <div className="demo-presets">
@@ -560,9 +654,9 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
                 {project
                   ? teacher
                     ? "课题内的任务可选择片段共享"
-                    : "本课题教师可以查看任务"
+                    : source?.ref?.match(/^(note|plan):/) ? "引用个人资料，仅自己可见" : "普通课题任务可由教师查阅"
                   : "个人任务仅自己可见"}
-                　{prompt.length} / 10000
+                {" · "}{prompt.length} / 10000
               </small>
             ) : (
               presets
@@ -586,6 +680,8 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
                 })
             )}
           </div>
+          {data.research.reminders.some(r => !projectId || r.project_id===projectId) && <ProjectBrief
+            data={data} mutate={mutate} projectId={projectId} open={page => navigate(page === "tasks" ? "home" : page)} />}
           <div className="demo-section-head">
             <h2>
               任务记录 <small>{visible.length}</small>
@@ -603,6 +699,7 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
           </div>
           <div className="demo-filters" role="group" aria-label="按任务状态筛选">
             {Object.entries({
+              ...(teacher ? {focus: "我的与待复核", students: "学生咨询"} : {draft: "请示草稿"}),
               all: "全部",
               mine: "我的",
               active: "进行中",
@@ -634,12 +731,12 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
           {!visible.length && (
             <div className="demo-blank">
               <Inbox size={27} />
-              <strong>{query || filter !== "all" ? "没有匹配的任务" : "还没有研究任务"}</strong>
-              {query || filter !== "all" ? (
+              <strong>{query || filter !== defaultFilter ? "没有匹配的任务" : "还没有研究任务"}</strong>
+              {query || filter !== defaultFilter ? (
                 <button
                   className="btn subtle"
                   onClick={() => {
-                    setFilter("all");
+                    setFilter(defaultFilter);
                     setSearch("");
                   }}
                 >
@@ -676,6 +773,12 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
           >
             <Layers size={17} />
             进行中 <b>{active}</b>
+            <ChevronRight size={15} />
+          </button>
+          <h2>项目提醒</h2>
+          <button onClick={() => navigate("projects")}>
+            <FlaskConical size={17} />课题进展
+            <b>{data.research.items.filter(item => item.status !== "done" && (!projectId || item.project_id === projectId)).length}</b>
             <ChevronRight size={15} />
           </button>
           <h2>个人空间</h2>
@@ -721,13 +824,15 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   );
 }
 function Rules({ data, mutate }: Panel) {
+  const [editor, setEditor] = useState<{project: string; text: string; previous?: string}>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function activate(id: string) {
+  async function save(path: string, body = {}) {
     setBusy(true);
     setError("");
     try {
-      await mutate("rules/" + id + "/activate", {});
+      await mutate(path, body);
+      setEditor(undefined);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -738,8 +843,25 @@ function Rules({ data, mutate }: Panel) {
     <>
       <header className="demo-heading">
         <h1>课题规则</h1>
+        <button className="btn btn--primary" disabled={busy || !data.projects.length}
+          onClick={() => {setError(""); setEditor({project:data.projects[0].id, text:""});}}>新增规则</button>
       </header>
-      {error && <p role="alert">{error}</p>}
+      {editor && <Dialog title={editor.previous ? "修订规则" : "新增规则"} close={() => setEditor(undefined)} busy={busy}>
+        <form className="project-fields" onSubmit={e => {
+          e.preventDefault();
+          void save("rules",{project_id:editor.project,text:editor.text,previous:editor.previous});
+        }}>
+          <label className="field-group">适用课题<select className="select" disabled={busy || !!editor.previous} value={editor.project}
+            onChange={e=>setEditor({...editor,project:e.target.value})}>
+            {data.projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+          <label className="field-group">指导要求<textarea className="textarea" rows={5} required maxLength={1600}
+            value={editor.text} onChange={e=>setEditor({...editor,text:e.target.value})} /></label>
+          <small>保存后先进入待确认。确认生效后，本课题学生可以看到这条规则。</small>
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy || !editor.text.trim()} className="btn btn--primary">保存草稿</button>
+        </form>
+      </Dialog>}
+      {error && !editor && <p role="alert">{error}</p>}
       {data.rules.length ? (
         data.rules.map((rule) => (
           <div key={rule.id} className="demo-rule">
@@ -753,9 +875,17 @@ function Rules({ data, mutate }: Panel) {
                 </small>
               </div>
               <p>{rule.text}</p>
+              {rule.status !== "active" && data.rules.some(r=>r.family===rule.family && r.status==="active") &&
+                <small>生效后将替换同一条规则的 v{data.rules.find(r=>r.family===rule.family && r.status==="active")?.version}。</small>}
             </div>
+            <div className="action-row">
+              <button className="btn subtle" disabled={busy} onClick={() => {
+                setError("");setEditor({project:rule.project_id,text:rule.text,previous:rule.id});
+              }}>修订</button>
+            {rule.status !== "retired" && <button className="btn subtle" disabled={busy}
+              onClick={() => save("rules/" + rule.id + "/retire")}>{rule.status === "active" ? "停用" : "归档"}</button>}
             {rule.status !== "active" && (
-              <button className="btn" disabled={busy} onClick={() => activate(rule.id)}>
+              <button className="btn" disabled={busy} onClick={() => save("rules/" + rule.id + "/activate")}>
                 {rule.status === "retired" ? (
                   <>
                     <RotateCcw size={15} />
@@ -769,10 +899,11 @@ function Rules({ data, mutate }: Panel) {
                 )}
               </button>
             )}
+            </div>
           </div>
         ))
       ) : (
-        <p className="state-panel">可从课题任务中提议规则。</p>
+        <p className="state-panel">可以直接添加规则，也可以从教师批注中提炼。每条规则可单独修订和恢复。</p>
       )}
     </>
   );
@@ -821,8 +952,10 @@ function Shared({ data, mutate }: Panel) {
 
 export default function DemoWorkspace({ data, mutate, server, connection }: Props) {
   const [tab, setTab] = useState("home");
-  const [noteId, setNoteId] = useState("");
+  const [more, setMore] = useState(false);
+  const [meetingId, setMeetingId] = useState<string>();
   const [selection, setSelection] = useState("");
+  const [material, setMaterial] = useState<Material>();
   const projectId = data.projects.some((p) => p.id === selection) ? selection : "";
   const teacher = data.me.role === "teacher";
   const projects = data.projects.filter((p) => !projectId || p.id === projectId);
@@ -837,8 +970,14 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
   ).length;
   const items: [string, string, string, LucideIcon, number?][] = [
     ["home", "工作台", "首页", LayoutGrid],
-    ["notes", "个人资料库", "资料", NotebookPen],
+    ["knowledge", "统一知识库", "知识", FileSearch],
     ["reports", "周报与反馈", "周报", FileText, reports],
+    ["projects", "课题进展", "课题", FlaskConical, data.research.reminders.filter(r => !r.acknowledged &&
+      (!projectId || !r.project_id || r.project_id === projectId)).length],
+    ["memory", "持续学习", "记忆", BrainCircuit, data.memory.items.filter(item => item.status==="pending" &&
+      (!projectId || item.project_id===projectId)).length],
+    ["notes", "个人资料库", "资料", NotebookPen],
+    ["literature", "公开文献", "文献", BookOpen],
     ["shared", "课题共享", "共享", Share2],
     ["plans", "个人计划", "计划", ListChecks,
       data.plans.filter((p) => !p.done && (!projectId || p.project_id === projectId)).length],
@@ -849,19 +988,26 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
       ["rules", "课题规则", "规则", ShieldCheck, data.rules.filter((r) => r.status === "pending").length],
     );
   function navigate(id: string) {
-    setNoteId("");
-    setTab(id);
+    setMore(false);
+    setMaterial(undefined);
+    setMeetingId(undefined);
+    setTab(id === "tasks" ? "home" : id);
     window.scrollTo(0, 0);
+  }
+  function bring(item: Material) {
+    navigate("home");
+    setSelection(item.project_id || "");
+    setMaterial(item);
   }
   return (
     <div className="demo-shell">
       <aside className="demo-rail">
         <div className="demo-rail-head">{teacher ? "教师空间" : "学生空间"}</div>
         <nav aria-label="研究空间">
-          {items.map(([id, label, short, Icon, count]) => (
+          {items.map(([id, label, short, Icon, count], index) => (
             <button
               key={id}
-              className="rail-row"
+              className={index < 4 ? "rail-row" : "rail-row demo-secondary"}
               aria-label={label}
               aria-current={tab === id ? "page" : undefined}
               onClick={() => navigate(id)}
@@ -872,10 +1018,24 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
               {!!count && <small>{count}</small>}
             </button>
           ))}
+          <button className="rail-row demo-more" onClick={() => setMore(true)} aria-label="更多"
+            aria-current={items.slice(4).some(([id]) => id === tab) ? "page" : undefined}>
+            <Ellipsis size={18} /><span className="demo-compact">{items.slice(4).find(([id]) => id === tab)?.[2] || "更多"}</span>
+          </button>
         </nav>
+        {more && <Dialog title="更多功能" close={() => setMore(false)}>
+          <div className="demo-more-list">
+            {items.slice(4).map(([id, label, , Icon, count]) =>
+              <button className="btn" key={id} aria-label={label} onClick={() => navigate(id)}>
+                <Icon size={18} />{label}{!!count && <small>{count}</small>}
+              </button>)}
+            {teacher && !desktop && <a className="btn" href="/magpie/" target="_blank" rel="noreferrer">
+              <Layers size={18} />模型管理</a>}
+          </div>
+        </Dialog>}
         <div className="demo-rail-projects">
           <div className="demo-rail-head">我的课题</div>
-          <button className="rail-row" aria-pressed={!projectId} onClick={() => setSelection("")}>
+          <button className="rail-row" aria-pressed={!projectId} onClick={() => {setSelection(""); setMaterial(undefined); setMeetingId(undefined);}}>
             <Layers size={16} />
             全部课题
           </button>
@@ -886,6 +1046,8 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
               aria-pressed={projectId === p.id}
               onClick={() => {
                 setSelection(p.id);
+                setMaterial(undefined);
+                setMeetingId(undefined);
                 if (tab === "members") navigate("home");
               }}
             >
@@ -917,7 +1079,7 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
             className="select demo-mobile-scope"
             aria-label="切换课题"
             value={projectId}
-            onChange={(e) => setSelection(e.target.value)}
+            onChange={(e) => {setSelection(e.target.value);setMaterial(undefined);setMeetingId(undefined);}}
           >
             <option value="">全部课题</option>
             {data.projects.map((p) => (
@@ -927,13 +1089,15 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
             ))}
           </select>
         )}
-        {tab === "home" && <Home {...{ data, mutate, projectId, navigate }}
-          initialNote={data.notes.find(n => n.id === noteId && (!projectId || n.project_id === projectId))} />}
-        {tab === "notes" && <DemoNotes {...{data, mutate, projectId}} onUse={(note) => {
-          navigate("home");
-          setNoteId(note.id);
-        }} />}
-        {tab === "reports" && <DemoReports {...{ data, mutate, projectId }} />}
+        {tab === "home" && <Home {...{ data, mutate, projectId, navigate }} initialNote={material} />}
+        {tab === "notes" && <DemoNotes {...{data, mutate, projectId}} onUse={note => bring({...note,ref:"note:"+note.id})} />}
+        {tab === "reports" && <DemoReports {...{ data, mutate, projectId }} onOpenProject={(id,mid) => {
+          navigate("projects"); setSelection(id); setMeetingId(mid);
+        }} onOpenTasks={() => navigate("home")} />}
+        {tab === "knowledge" && <DemoKnowledge {...{ data, mutate, projectId }} onUse={bring} />}
+        {tab === "memory" && <DemoMemory {...{ data, mutate, projectId }} />}
+        {tab === "projects" && <DemoProjects {...{ data, mutate, projectId, meetingId }} open={navigate} />}
+        {tab === "literature" && <DemoLiterature {...{ data, mutate, projectId }} onUse={bring} />}
         {tab === "shared" && <Shared data={filtered} mutate={mutate} />}
         {tab === "plans" && <DemoPlans {...{ data, mutate, projectId }} />}
         {teacher && tab === "members" && <DemoMembers {...{ data, mutate, projectId, server }} />}

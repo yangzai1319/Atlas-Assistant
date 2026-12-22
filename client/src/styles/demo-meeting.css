@@ -93,6 +93,34 @@
   justify-content: flex-end;
 }
 
+.meeting-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  justify-items: start;
+}
+
+.meeting-history .select {
+  width: 100%;
+  min-width: 0;
+}
+
+.meeting-outline {
+  max-height: 32dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  padding: 12px;
+  background: var(--color-paper);
+  border-radius: 8px;
+  max-width: 100%;
+}
+
+.meeting-footer .meeting-followups {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
 .meeting-footer [role="status"] {
   color: var(--color-ok);
 }

@@ -123,9 +123,11 @@ def test_preferences_are_private_versioned_and_used_in_one_request(context):
     assert client.post('/demo/preferences', headers=teacher, json=dict(updated,style="custom")).status_code == 422
     assert client.get('/demo/state',headers=student).json()['preferences']['version'] == 0
     with sqlite3.connect(database) as db:
+        db.row_factory = sqlite3.Row
         for headers in [teacher,student]:
             owner = client.get('/demo/state',headers=headers).json()['me']['id']
-            task = dict(id="p", owner_id=owner, project_id=None, prompt="拟定工作内容")
+            task = dict(id="p", owner_id=owner, project_id=None, prompt="拟定工作内容", domain="auto",
+                        owner_role="teacher" if headers==teacher else "student")
             result = _authorized_prompt(db,task)
             assert ('复核数字' in result) == (headers == teacher)
             assert ('完成条件' in result) == (headers == teacher)
@@ -180,13 +182,21 @@ def test_student_scope_teacher_review_and_revocation(context):
     })
     assert outside.status_code == 403
 
-    pending = client.post("/demo/tasks", headers=sh, json={
+    assert client.post("/demo/tasks", headers=sh, json={
         "request_id": str(uuid.uuid4()), "project_id": project_a,
         "domain": "admin", "prompt": "替我给导师发邮件并提交申请"
+    }).status_code == 403
+    pending = client.post("/demo/tasks", headers=sh, json={
+        "request_id": str(uuid.uuid4()), "project_id": project_a,
+        "domain": "auto", "prompt": "替我给导师发邮件并提交申请"
     }).json()
     scope = client.get("/demo/state", headers=sh).json()
     task = next(task for task in scope["tasks"] if task["id"] == pending["id"])
-    assert task["status"] == "review" and "邮件" not in task["result"]
+    assert task["status"] == "draft" and task["briefing"] and task["result"]
+    assert client.get("/demo/state", headers=th).json()["tasks"] == []
+    assert client.post(f"/demo/tasks/{task['id']}/reply", headers=th, json={"text":"preempt"}).status_code == 404
+    assert client.post(f"/demo/tasks/{task['id']}/confirm",headers=sh,json={"remarks":"附说明"}).is_success
+    assert client.get("/demo/state",headers=th).json()["tasks"][0]["remarks"]=="附说明"
 
     assert client.post(f"/demo/tasks/{task['id']}/share", headers=sh,
                        json={"text": "unauthorized"}).status_code == 403
@@ -242,14 +252,14 @@ def test_malformed_input_does_not_echo_secrets_and_worker_uses_approved_share(co
         db.row_factory = sqlite3.Row
         import app.demo_dispatch as dispatch
 
-        task = dict(db.execute("SELECT * FROM tasks WHERE owner_id=(SELECT id FROM members WHERE role='student')").fetchone())
+        task = dict(db.execute("SELECT * FROM tasks WHERE owner_id=(SELECT id FROM members WHERE role='student')").fetchone(),owner_role='student')
         prompt = dispatch._authorized_prompt(db, task)
         assert text in prompt and "facts require a source" not in prompt
         assert client.post(f"/demo/rules/{rid}/activate", headers=sh).status_code == 403
         assert client.post(f"/demo/rules/{rid}/activate", headers=th).is_success
         assert "facts require a source" in dispatch._authorized_prompt(db, task)
-        newer = client.post(f"/demo/tasks/{teacher_task}/rule", headers=th,
-                            json={"text":"second version"}).json()["id"]
+        newer = client.post("/demo/rules", headers=th,
+                            json={"project_id":project_id,"previous":rid,"text":"second version"}).json()["id"]
         assert client.post(f"/demo/rules/{newer}/activate", headers=th).is_success
         assert "second version" in dispatch._authorized_prompt(db, task)
         assert client.post(f"/demo/rules/{rid}/activate", headers=th).is_success

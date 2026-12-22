@@ -13,6 +13,7 @@ import {
 } from "../lib/demo";
 import { Dialog } from "../components/Dialog";
 import "../styles/demo.css";
+import "../styles/demo-accounts.css";
 
 const Workspace = lazy(() => import("./DemoWorkspace"));
 
@@ -63,6 +64,8 @@ function Theme() {
   );
 }
 
+type StudentFlow = "account" | "device" | "join" | "reset";
+
 function Login({
   invitation,
   notice,
@@ -73,16 +76,23 @@ function Login({
   enter: (session: Session) => void;
 }) {
   const [address, setAddress] = useState(previousServer);
-  const [student, setStudent] = useState(!!invitation || (!desktop && localStorageSafe() === "student"));
+  const [student, setStudent] = useState(!!invitation || localStorageSafe() === "student");
   function localStorageSafe() {
     try { return localStorage.getItem("atlas.demo.role"); } catch { return null; }
   }
   const [code, setCode] = useState(invitation);
   const [name, setName] = useState("");
-  const [choice, setChoice] = useState<string | null>(invitation ? "" : null);
+  const [username, setUsername] = useState("");
+  const [joinUsername, setJoinUsername] = useState<string | null>(null);
+  const [flow, setFlow] = useState<StudentFlow>(() =>
+    invitation ? "join" : devicesAt(address).length ? "device" : "account",
+  );
+  const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const access = useRef<HTMLInputElement>(null);
+  const resetCode = useRef<HTMLInputElement>(null);
   let server = "";
   try {
     server = serverAddress(address);
@@ -90,12 +100,31 @@ function Login({
     /* Report on submit. */
   }
   const devices = devicesAt(server);
-  const saved = student ? (choice === null ? devices[0] : devices.find((d) => d.name === choice)) : undefined;
+  const saved = devices.find((d) => d.name === choice) ?? devices[0];
+  const mode = !student ? "teacher" : flow === "device" && !saved ? "account" : flow;
+  const creating = mode === "join" || mode === "reset";
+  const titles = {
+    teacher: "进入教师空间", account: "进入学生空间", device: "进入学生空间",
+    join: "加入课题组", reset: "重置学生密码",
+  };
+  const actions = {
+    teacher: "进入工作台", account: "登录", device: "解锁",
+    join: "使用邀请进入", reset: "重置密码",
+  };
+  function clearCredentials() {
+    setError("");
+    setSuccess("");
+    if (access.current) access.current.value = "";
+    if (resetCode.current) resetCode.current.value = "";
+  }
+  function switchFlow(next: StudentFlow) {
+    clearCredentials();
+    setFlow(next);
+  }
   function switchRole(next: boolean) {
     if (next === student) return;
     setStudent(next);
-    setError("");
-    if (access.current) access.current.value = "";
+    clearCredentials();
   }
 
   function paste(value: string) {
@@ -116,7 +145,6 @@ function Login({
         setAddress(target);
         if (access.current) access.current.value = "";
       }
-      setChoice("");
       setCode(invite);
     } catch (e) {
       setCode("");
@@ -130,27 +158,51 @@ function Login({
     const key = access.current?.value.trim() || "";
     if (access.current) access.current.value = "";
     setError("");
+    setSuccess("");
     setBusy(true);
     try {
       const url = serverAddress(address);
-      const identity = saved?.name || name.trim();
       if (!key) throw new Error("请填写登录凭据。");
-      if (student && !saved && (!code.trim() || !identity)) throw new Error("请填写邀请和姓名。");
-      if (student && !saved && devices.some(d => d.name === identity))
-        throw new Error("本机已有同名身份，请选择已有身份或换用其他姓名。");
-      if (student || desktop) localStorage.setItem("atlas.demo.server", url);
-      const payload = student
-        ? { key, name: identity, ...(saved ? { device: saved.device } : { invite: code.trim() }) }
-        : { key };
-      const result = await request<{ id: string; name: string; role: string; token?: string; device?: string }>(
+      if ((mode === "account" || mode === "reset") && !username.trim()) throw new Error("请填写用户名。");
+      if (mode === "join" && (!code.trim() || !name.trim())) throw new Error("请填写邀请和姓名。");
+      if (mode === "reset") {
+        const updated = await request<{ username: string }>(
+          { server: url, token: "" }, "account/reset",
+          { username: username.trim(), code: resetCode.current?.value.trim(), key },
+        );
+        switchFlow("account");
+        setUsername(updated.username);
+        setSuccess("密码已重置，所有设备已退出。请用新密码登录。");
+        return;
+      }
+      const payload = {
+        teacher: { key },
+        account: { key, username: username.trim() },
+        device: { key, device: saved?.device, name: saved?.name },
+        join: { key, name: name.trim(), username: joinUsername?.trim() || name.trim(), invite: code.trim() },
+      }[mode];
+      const result = await request<{ id: string; name: string; role: string; token?: string; device?: string; username?: string }>(
         { server: url, token: "" }, "login", payload,
       );
       if (!result.id || (desktop && !result.token)) throw new Error("请刷新页面并检查服务端版本。");
-      if (result.role === "student" && result.device) rememberDevice(url, { name: result.name, device: result.device });
-      try { localStorage.setItem("atlas.demo.role", result.role); } catch { /* Optional preference. */ }
+      try {
+        if (student || desktop) localStorage.setItem("atlas.demo.server", url);
+        localStorage.setItem("atlas.demo.role", result.role);
+        if (result.role === "student" && result.device) {
+          // Device labels are local. Never replace an older namesake's only credential.
+          let label = mode === "device" ? saved.name : result.name;
+          if (devices.some(d => d.name === label && d.device !== result.device)) {
+            const base = result.name + " · " + result.username;
+            label = base;
+            for (let i = 2; devices.some(d => d.name === label); i++) label = base + " (" + i + ")";
+          }
+          rememberDevice(url, { name: label, device: result.device });
+        }
+      } catch { /* Account login also works without local storage. */ }
       enter({ server: url, token: result.token || "", memberId: result.id });
     } catch (e) {
-      setError(e instanceof DOMException ? "请允许本地存储以保留设备身份。" : message(e));
+      setError(message(e));
+    } finally {
       setBusy(false);
     }
   }
@@ -214,7 +266,7 @@ function Login({
         </div>
       </aside>
       <main className="stack">
-        <h1>{student ? (saved ? "进入学生空间" : "加入课题组") : "进入教师空间"}</h1>
+        <h1>{titles[mode]}</h1>
         <div className="demo-role" role="group" aria-label="选择身份">
           <button disabled={busy} aria-pressed={!student} onClick={() => switchRole(false)}>
             <Users size={17} />教师
@@ -224,7 +276,7 @@ function Login({
           </button>
         </div>
         <form autoComplete="off" className="stack" onSubmit={login}>
-          {notice && <p role="status">{notice}</p>}
+          {(success || notice) && <p role="status">{success || notice}</p>}
           {desktop && (
             <label className="field-group">
               服务器地址（HTTPS）
@@ -237,15 +289,15 @@ function Login({
                 placeholder="https://"
                 onChange={(event) => {
                   setAddress(event.target.value);
-                  setChoice(null);
+                  setChoice("");
                   setCode("");
-                  setError("");
-                  if (access.current) access.current.value = "";
+                  setUsername("");
+                  clearCredentials();
                 }}
               />
             </label>
           )}
-          {student && devices.length > 0 && (
+          {mode === "device" && (
             <label className="field-group">
               本机身份
               <select
@@ -254,11 +306,10 @@ function Login({
                 disabled={busy}
                 value={saved?.name ?? ""}
                 onChange={(event) => {
-                  setChoice(event.target.value);
-                  setError("");
-                  setCode("");
-                  setName("");
-                  if (access.current) access.current.value = "";
+                  if (event.target.value) {
+                    setChoice(event.target.value);
+                    clearCredentials();
+                  } else switchFlow("join");
                 }}
               >
                 {devices.map((d) => (
@@ -270,7 +321,7 @@ function Login({
               </select>
             </label>
           )}
-          {student && !saved && (
+          {mode === "join" && (
             <>
               {invitation && code === invitation ? (
                 <div className="demo-note action-row">
@@ -308,11 +359,61 @@ function Login({
                   placeholder="用于师生识别"
                 />
               </label>
+              <label className="field-group">
+                用户名
+                <input
+                  className="input"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={48}
+                  value={joinUsername ?? name}
+                  disabled={busy}
+                  onChange={(event) => setJoinUsername(event.target.value)}
+                  placeholder="默认使用姓名"
+                />
+                <small>换设备时用它登录。默认使用姓名，重名时可以修改。</small>
+              </label>
             </>
           )}
+          {(mode === "account" || mode === "reset") && (
+            <label className="field-group">
+              用户名
+              <input
+                className="input"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                maxLength={48}
+                disabled={busy}
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="输入用户名"
+              />
+              {mode === "reset" && <small>填写原用户名。旧账号还没有用户名时，在这里设置一个。</small>}
+            </label>
+          )}
+          {mode === "reset" && (
+            <label className="field-group">
+              一次性重置码
+              <input
+                ref={resetCode}
+                className="input"
+                type="password"
+                autoComplete="one-time-code"
+                required
+                maxLength={64}
+                disabled={busy}
+                placeholder="输入教师提供的重置码"
+              />
+              <small>请联系教师核对身份并领取重置码，15 分钟内有效。</small>
+            </label>
+          )}
           <label className="field-group">
-            {student ? (saved ? "个人密码" : "设置个人密码") : "教师密钥"}
+            {!student ? "教师密钥" : mode === "reset" ? "新密码" : creating ? "设置个人密码" : "个人密码"}
             <input
+              key={mode}
               ref={access}
               className="input"
               type="password"
@@ -320,17 +421,37 @@ function Login({
               maxLength={256}
               disabled={busy}
               minLength={student ? 8 : 1}
-              autoComplete={student && !saved ? "new-password" : "current-password"}
-              placeholder={student ? (saved ? "输入个人密码" : "至少 8 位") : "输入教师密钥"}
+              autoComplete={creating ? "new-password" : "current-password"}
+              placeholder={!student ? "输入教师密钥" : creating ? "至少 8 位" : "输入个人密码"}
             />
           </label>
           {error && <p role="alert">{error}</p>}
           <button type="submit" className="btn btn--primary" disabled={busy}>
             <KeyRound size={16} />
-            {busy ? "正在连接…" : !student ? "进入工作台" : saved ? "解锁" : "使用邀请进入"}
+            {busy ? "正在连接…" : actions[mode]}
           </button>
-          <small>{student ? "学生身份保存在当前浏览器，退出后用个人密码解锁。" : "电脑和手机共用同一把教师密钥，研究记录同步更新。"}</small>
+          {mode === "teacher" && <small>电脑和手机共用同一把教师密钥，研究记录同步更新。</small>}
+          {mode === "device" && <small>解锁后可在「登录设备」里查看或设置用户名。</small>}
+          {mode === "reset" && <small>重置后所有设备会退出，原来的课题和研究记录会保留。</small>}
         </form>
+        {student && (
+          <nav className="demo-account-links" aria-label="学生登录方式">
+            {mode !== "account" && (
+              <button className="btn subtle" disabled={busy} onClick={() => switchFlow("account")}>
+                {mode === "device" ? "用用户名登录" : "返回登录"}
+              </button>
+            )}
+            {mode === "account" && devices.length > 0 && (
+              <button className="btn subtle" disabled={busy} onClick={() => switchFlow("device")}>本机身份解锁</button>
+            )}
+            {(mode === "account" || mode === "device") && (
+              <>
+                <button className="btn subtle" disabled={busy} onClick={() => switchFlow("join")}>使用邀请加入</button>
+                <button className="btn subtle" disabled={busy} onClick={() => switchFlow("reset")}>忘记密码</button>
+              </>
+            )}
+          </nav>
+        )}
       </main>
     </div>
   );
@@ -350,6 +471,9 @@ function Connected({
   const [manage, setManage] = useState(false);
   const [ending, setEnding] = useState(false);
   const [outcome, setOutcome] = useState("");
+  const currentUsername = (data?.me as { username?: string | null } | undefined)?.username;
+  const [usernameDraft, setUsernameDraft] = useState("");
+  const [savingUsername, setSavingUsername] = useState(false);
   async function endOthers() {
     setEnding(true);
     try {
@@ -368,17 +492,17 @@ function Connected({
         <Brand />
         {data && (
           <span className="trail-title">
-            {data.me.name} ·{" "}
+            {data.me.name !== "教师" && data.me.name + " · "}
             {{ teacher: "教师", student: "学生", pending: "待授权", revoked: "已撤销" }[data.me.role]}
           </span>
         )}
         <div className="page-tools">
-          {data && <small>{data.mode === "mock" ? "模拟运行" : "Codex"}</small>}
+          {data && <small>{data.mode === "mock" ? "演示空间" : "研究空间"}</small>}
           <button className="btn icon" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
             <RefreshCw size={16} />
           </button>
           {data && <button className="btn icon" title="登录设备" aria-label="登录设备" onClick={() => {
-            setOutcome(""); setManage(true);
+            setOutcome(""); setUsernameDraft(currentUsername || ""); setManage(true);
           }}><MonitorSmartphone size={17}/></button>}
           <Theme />
           <button className="btn subtle" aria-label="退出" title="退出并保留本机身份" onClick={logout}>
@@ -395,6 +519,43 @@ function Connected({
           <button className="btn" disabled={ending || data.session_count < 2} onClick={endOthers}>
             退出其他会话
           </button>
+          {role === "student" && (
+            <>
+              <label className="field-group">
+                用户名
+                <input
+                  className="input"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={48}
+                  value={usernameDraft}
+                  disabled={savingUsername || !!currentUsername}
+                  placeholder="设置跨设备登录名"
+                  onChange={(event) => setUsernameDraft(event.target.value)}
+                />
+                <small>{currentUsername ? "用于在其他设备登录当前学生身份。" : "设置后可在其他设备登录当前学生身份。"}</small>
+              </label>
+              {!currentUsername && <button
+                className="btn"
+                disabled={savingUsername || !usernameDraft.trim() || usernameDraft.trim() === currentUsername}
+                onClick={async () => {
+                  setSavingUsername(true);
+                  setOutcome("");
+                  try {
+                    await mutate("account/username", { username: usernameDraft.trim() });
+                    setOutcome("用户名已保存。");
+                  } catch (e) {
+                    setOutcome(message(e));
+                  } finally {
+                    setSavingUsername(false);
+                  }
+                }}
+              >
+                保存用户名
+              </button>}
+            </>
+          )}
           <button className="btn btn--primary" disabled={ending} onClick={() => setManage(false)}>完成</button>
         </div>
       </Dialog>}

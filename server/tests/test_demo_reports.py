@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import sqlite3
 import uuid
 
@@ -18,6 +19,9 @@ def make_context(tmp_path):
         PRAGMA foreign_keys=ON;
         CREATE TABLE members(id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL);
         CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE shares(id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id),
+                            source_id TEXT, text TEXT);
+        CREATE TABLE rules(project_id TEXT, text TEXT, status TEXT, version INTEGER);
         CREATE TABLE membership(member_id TEXT, project_id TEXT,
                                 PRIMARY KEY(member_id, project_id));
         INSERT INTO members VALUES ('teacher', 'Teacher', 'teacher');
@@ -249,4 +253,92 @@ def test_revision_insert_failure_rolls_back_old_version(tmp_path):
         assert (original["status"], original["feedback"]) == ("revise", "补充结果")
         db.execute("DROP TRIGGER reject_insert")
         assert client.post("/demo/reports", json=revision).status_code == 200
+    db.close()
+
+
+def test_attachments_are_scoped_and_downloaded_on_demand(tmp_path):
+    db, current, client = make_context(tmp_path)
+    pdf = base64.b64encode(b"%PDF-1.7\nprivate\n").decode()
+    payload = report_payload(
+        attachments=[{
+            "filename": "evidence.pdf",
+            "mime_type": "application/pdf",
+            "data": pdf,
+        }]
+    )
+    with client:
+        created = client.post("/demo/reports", json=payload)
+        assert created.status_code == 200
+        rid = created.json()["id"]
+        assert client.post("/demo/reports", json=payload).json() == created.json()
+        assert client.post("/demo/reports", json={**payload, "attachments": []}).status_code == 409
+        changed = {**payload["attachments"][0], "filename": "other.pdf"}
+        assert client.post("/demo/reports", json={**payload, "attachments": [changed]}).status_code == 409
+        metadata = visible_reports(db, current["user"])[0]["attachments"]
+        assert metadata[0]["filename"] == "evidence.pdf"
+        downloaded = client.post(
+            f"/demo/reports/{rid}/attachment",
+            json={"attachment_id": metadata[0]["id"]},
+        )
+        assert downloaded.status_code == 200
+        assert base64.b64decode(downloaded.json()["data"]) == b"%PDF-1.7\nprivate\n"
+
+        current["user"] = {"id": "bob", "name": "Bob", "role": "student"}
+        assert client.post(
+            f"/demo/reports/{rid}/attachment",
+            json={"attachment_id": metadata[0]["id"]},
+        ).status_code == 404
+        current["user"] = {"id": "alice", "name": "Alice", "role": "student"}
+        assert client.post(
+            "/demo/reports",
+            json=report_payload(
+                attachments=[{
+                    "filename": "wrong.png",
+                    "mime_type": "image/png",
+                    "data": pdf,
+                }]
+            ),
+        ).status_code == 422
+    db.close()
+
+
+def test_review_share_records_report_source_without_task_source(tmp_path):
+    db, current, client = make_context(tmp_path)
+    with client:
+        rid = client.post("/demo/reports", json=report_payload()).json()["id"]
+        current["user"] = {"id": "teacher", "name": "Teacher", "role": "teacher"}
+        response = client.post(
+            f"/demo/reports/{rid}/review",
+            json={"decision": "accepted", "feedback": "已确认", "share_progress": True},
+        )
+        assert response.status_code == 200
+        share_id = response.json()["share_id"]
+        share = db.execute("SELECT source_id, project_id FROM shares WHERE id=?", (share_id,)).fetchone()
+        source = db.execute(
+            "SELECT report_id FROM report_share_sources WHERE share_id=?", (share_id,)
+        ).fetchone()
+        assert share["source_id"] is None and share["project_id"] == "p1"
+        assert source["report_id"] == rid
+        assert visible_reports(db, current["user"])[0]["share_id"] == share_id
+        assert "share_id" not in visible_reports(db, {"id": "alice", "role": "student"})[0]
+        with db:
+            db.execute("DELETE FROM shares WHERE id=?", (share_id,))
+        assert not db.execute("SELECT 1 FROM report_share_sources").fetchone()
+        report, = visible_reports(db, current["user"])
+        assert report["status"] == "accepted" and "share_id" not in report
+    db.close()
+
+
+def test_all_active_rules_visible_to_author_and_teacher_only(tmp_path):
+    db, current, client = make_context(tmp_path)
+    with client, db:
+        db.executemany("INSERT INTO rules VALUES (?,?,?,?)", [
+            ("p1", "旧规则", "retired", 1), ("p1", "甲" * 4000, "active", 2),
+            ("p1", "新增规则", "active", 3), ("p1", "待审", "pending", 4),
+            ("p2", "其他课题", "active", 1)])
+        assert client.post("/demo/reports", json=report_payload()).status_code == 200
+        for user in (current["user"], {"id": "teacher", "role": "teacher"}):
+            report, = visible_reports(db, user)
+            assert report["active_rules"] == ["新增规则", "甲" * 4000]
+        assert visible_reports(db, {"id": "bob", "role": "student"}) == []
     db.close()

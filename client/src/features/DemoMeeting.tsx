@@ -3,9 +3,15 @@ import { Dialog } from "../components/Dialog";
 import { message, requestId, type DemoState, type Mutate, type Report } from "../lib/demo";
 import "../styles/demo-meeting.css";
 
-type Props = { data: DemoState; mutate: Mutate; projectId: string };
+type Props = {
+  data: DemoState;
+  mutate: Mutate;
+  projectId: string;
+  onOpenProject?: (projectId: string, meetingId?: string) => void;
+  onOpenTasks?: () => void;
+};
 type Scope = { project: string; days: number; ids: string[] };
-const LIMIT = 8;
+const LIMIT = 24;
 const status = { submitted: "待审阅", revise: "待修订", accepted: "已确认", superseded: "历史版本" };
 
 function roster(data: DemoState, project: string, days: number) {
@@ -99,12 +105,78 @@ function MeetingRow({ report, name, checked, disabled, toggle }: {
   );
 }
 
-export default function DemoMeeting({ data, mutate, projectId }: Props) {
+type Outline = { id: string; created_at: string; meeting_reports: string[]; result: string | null };
+type Page = { items: Outline[]; next: number | null };
+
+function OutlineHistory({ data, projectId, mutate, onOpenProject }: Props) {
+  const [page, setPage] = useState<Page>();
+  const [opened, setOpened] = useState<Outline>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const current = data.tasks.find((task) => task.id === opened?.id);
+  const visible = opened && (!current || (current.owner_id === data.me.id && current.project_id === projectId &&
+    !current.unavailable && ["done", "answered"].includes(current.status) && current.result.trim()));
+
+  async function load(before?: number, taskId?: string, record = false) {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await mutate("meetings/history", {
+        project_id: projectId, before, task_id: taskId,
+      }) as Page;
+      if (taskId) {
+        const item = result.items[0];
+        if (item?.id !== taskId || !item.result?.trim()) throw new Error("提纲已不可用。");
+        setOpened(item);
+        if (record) onOpenProject?.(projectId, item.id);
+      } else {
+        setPage({ ...result, items: before ? [...(page?.items ?? []), ...result.items] : result.items });
+        setOpened(undefined);
+      }
+    } catch (e) {
+      setOpened(undefined);
+      setError(message(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="meeting-history">
+      <button className="btn" type="button" disabled={loading} aria-expanded={!!page}
+        onClick={() => { if (page) { setPage(undefined); setOpened(undefined); } else void load(); }}>
+        {page ? "收起历史提纲" : "历史提纲"}
+      </button>
+      {page && <>
+        {!page.items.length && <p className="quiet">本课题暂无已生成的提纲。</p>}
+        {page.items.length > 0 && <select aria-label="选择历史提纲" className="select" value={opened?.id ?? ""}
+          disabled={loading} onChange={(e) => void load(undefined, e.target.value)}>
+          <option value="" disabled>选择已生成的提纲</option>
+          {page.items.map((item) => <option key={item.id} value={item.id}>
+            {new Date(item.created_at).toLocaleString("zh-CN")} · {item.meeting_reports.length} 人 · {item.id.slice(0, 6)}
+          </option>)}
+        </select>}
+        {page.next && <button type="button" className="btn subtle" disabled={loading}
+          onClick={() => void load(page.next!)}>加载更早的提纲</button>}
+        {opened && visible && <>
+          <p className="meeting-outline">{opened.result}</p>
+          {onOpenProject && <button type="button" className="btn" disabled={loading}
+            onClick={() => void load(undefined, opened.id, true)}>记决定与承诺</button>}
+        </>}
+        {opened && !visible && <p role="status">该提纲已不可用。</p>}
+      </>}
+      {loading && <p role="status">正在读取提纲…</p>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+export default function DemoMeeting({ data, mutate, projectId, onOpenProject, onOpenTasks }: Props) {
   const [scope, setScope] = useState<Scope>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const requests = useRef(new Map<string, string>());
-  const [submitted, setSubmitted] = useState(new Set<string>());
+  const [submitted, setSubmitted] = useState(new Map<string, string>());
   if (data.me.role !== "teacher") return null;
 
   const project = data.projects.find((item) => item.id === scope?.project);
@@ -114,7 +186,15 @@ export default function DemoMeeting({ data, mutate, projectId }: Props) {
   // Keep the report numbering in the generated outline aligned with the visible list.
   const payload = { project_id: project?.id, report_ids: ids };
   const key = JSON.stringify(payload);
-  const done = submitted.has(key);
+  const taskId = submitted.get(key);
+  const task = data.tasks.find((item) => item.id === taskId && item.owner_id === data.me.id &&
+    item.project_id === project?.id && item.domain === "presentation" &&
+    JSON.stringify(item.meeting_reports) === JSON.stringify(ids));
+  const generated = task && !task.unavailable && ["done", "answered"].includes(task.status) && !!task.result.trim();
+  const retry = task && (task.unavailable || ["failed", "cancelled"].includes(task.status) ||
+    (["done", "answered"].includes(task.status) && !task.result.trim()));
+  const pending = !!taskId && !generated && !retry;
+  const active = data.tasks.some((item) => item.owner_id === data.me.id && ["queued", "running"].includes(item.status));
   const ready = project && ids.length > 0 && ids.length <= LIMIT && !busy;
 
   function choose(id: string, days: number) {
@@ -124,14 +204,16 @@ export default function DemoMeeting({ data, mutate, projectId }: Props) {
   }
 
   async function generate() {
-    if (!ready || done) return;
+    if (!ready || active || pending || generated) return;
     setBusy(true);
     setError("");
     try {
       const id = requests.current.get(key) ?? requestId();
       requests.current.set(key, id);
-      await mutate("meetings", { request_id: id, ...payload });
-      setSubmitted((previous) => new Set(previous).add(key));
+      const result = await mutate("meetings", { request_id: id, ...payload }) as { id: string };
+      if (!result?.id) throw new Error("未收到任务编号，请重试。");
+      requests.current.delete(key);
+      setSubmitted((previous) => new Map(previous).set(key, result.id));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -142,7 +224,7 @@ export default function DemoMeeting({ data, mutate, projectId }: Props) {
   return (
     <>
       <button type="button" className="btn btn--primary" disabled={!data.projects.length}
-        onClick={() => choose(projectId || data.projects[0].id, 0)}>备组会</button>
+        onClick={() => choose(projectId || data.projects[0].id, 7)}>备组会</button>
       {scope && (
         <Dialog title="备组会" close={() => setScope(undefined)} busy={busy}>
           <div className="project-fields demo-meeting">
@@ -157,12 +239,14 @@ export default function DemoMeeting({ data, mutate, projectId }: Props) {
               <label className="field-group">周报范围
                 <select className="select" aria-label="周报范围" value={scope.days} disabled={busy || !project}
                   onChange={(event) => choose(scope.project, Number(event.target.value))}>
-                  {[0, 7, 14].map((days) => <option key={days} value={days}>{period(days)}</option>)}
+                  {[7, 14, 0].map((days) => <option key={days} value={days}>{period(days)}</option>)}
                 </select>
               </label>
             </div>
             {group && project ? (
               <>
+                <OutlineHistory key={project.id} data={data} mutate={mutate} projectId={project.id}
+                  onOpenProject={onOpenProject && ((pid, id) => { setScope(undefined); onOpenProject(pid, id); })} />
                 <div className="meeting-summary">
                   <strong>学生 {group.members.size} 人 · 已交 {group.reports.length} 人 · 未交 {group.missing.length} 人</strong>
                   {group.missing.length > 0 && <p>未交人员　{group.missing.join("、")}</p>}
@@ -196,7 +280,24 @@ export default function DemoMeeting({ data, mutate, projectId }: Props) {
                   </div>
                   {scope.ids.length !== ids.length && <p className="quiet">部分周报已更新或不可用，请重新核对选择。</p>}
                   {error && <p role="alert">{error}</p>}
-                  {done && <p role="status">组会提纲任务已提交，可在工作台查看。</p>}
+                  {pending && <p role="status">已提交组会任务，提纲生成后可记决定与承诺。</p>}
+                  {active && !pending && <p role="status">你的任务正在处理，完成或停止后可生成提纲。</p>}
+                  {retry && <p role="status">该提纲未生成或已不可用，可重新提交。</p>}
+                  {generated && <details><summary>本次提纲已生成</summary><p className="meeting-outline">{task.result}</p></details>}
+                  {taskId && (onOpenProject || onOpenTasks) && (
+                    <div className="action-row meeting-followups">
+                      {generated && onOpenProject && (
+                        <button type="button" className="btn" onClick={() => { setScope(undefined); onOpenProject(scope.project, task.id); }}>
+                          记决定与承诺
+                        </button>
+                      )}
+                      {onOpenTasks && (
+                        <button type="button" className="btn" onClick={() => { setScope(undefined); onOpenTasks(); }}>
+                          {generated ? "查看提纲" : "查看任务"}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="action-row">
                     <button type="button" className="btn" disabled={!ready} onClick={() => {
                       try {
@@ -205,7 +306,7 @@ export default function DemoMeeting({ data, mutate, projectId }: Props) {
                         setError(message(e));
                       }
                     }}>下载 Markdown</button>
-                    <button type="button" className="btn btn--primary" disabled={!ready || done} onClick={generate}>
+                    <button type="button" className="btn btn--primary" disabled={!ready || active || pending || generated} onClick={generate}>
                       {busy ? "正在提交…" : "生成组会提纲"}
                     </button>
                   </div>
