@@ -3,7 +3,7 @@ import { Check, Plus } from "lucide-react";
 import { Dialog } from "../components/Dialog";
 import { message, requestId, type DemoState, type Mutate } from "../lib/demo";
 import {
-  kindLabel, statusLabel, type DemoProjectsData, type ProjectOpen, type ResearchItem,
+  kindLabel, statusLabel, projectReminders, type DemoProjectsData, type ProjectOpen, type ResearchItem,
   type ResearchKind, type ResearchReminder, type ResearchStatus,
 } from "../lib/demoProjects";
 import "../styles/demo-projects.css";
@@ -219,7 +219,7 @@ function RecordCard({ data, item, mutate }: { data: DemoState; item: ResearchIte
   const meeting = item.meeting_id && outlines(data).find(m => m.id === item.meeting_id);
   const overdue = item.due && item.due < (data as DemoProjectsData).research.today &&
     (item.status === "open" || item.status === "blocked");
-  return <article className="research-card">
+  return <article className="research-card" id={"record-" + item.id} tabIndex={-1}>
     <div className="demo-meta">
       <span>{nameOf(data, item.project_id)}</span>
       <span>{kindLabel[item.kind]}</span>
@@ -252,7 +252,10 @@ function RecordCard({ data, item, mutate }: { data: DemoState; item: ResearchIte
   </article>;
 }
 
-export function ProjectBrief({ data, mutate, projectId, open }: Props & { open: ProjectOpen }) {
+export function ProjectBrief({ data, mutate, projectId, open, progress = false }: Props & {
+  open: (page: ResearchReminder["page"], reminder?: ResearchReminder) => void;
+  progress?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -260,7 +263,8 @@ export function ProjectBrief({ data, mutate, projectId, open }: Props & { open: 
   if (!research) return null;
   const matches = (entry: { project_id: string | null }) => !projectId || entry.project_id === projectId;
   const weekly = research.weekly.filter(matches);
-  const reminders = research.reminders.filter(matches);
+  const reminders = progress ? projectReminders(research, projectId) : research.reminders.filter(matches);
+  if (!reminders.length) return null;
   const pending = reminders.filter(r => !r.acknowledged);
   const read = reminders.filter(r => r.acknowledged);
   async function toggle(r: ResearchReminder) {
@@ -277,8 +281,10 @@ export function ProjectBrief({ data, mutate, projectId, open }: Props & { open: 
   }
   function row(r: ResearchReminder) {
     return <div className="research-reminder" key={r.id}>
-      <button className="research-jump" onClick={() => open(r.page)}>
-        <span className="demo-meta">{r.project_id ? nameOf(data, r.project_id) : "个人计划"}</span>
+      <button className="research-jump" onClick={() => open(r.page, r)}>
+        <span className="demo-meta">{r.project_id ? nameOf(data, r.project_id) : "个人计划"}
+          {progress && (r.page === "reports" ? " · 查看周报 →" : r.item_id ? " · 查看记录 →" : " · 新增记录 →")}
+        </span>
         <span className={r.priority === 0 ? "research-overdue" : ""}>{r.title}</span>
       </button>
       <button className="btn subtle" disabled={!!busy} onClick={() => toggle(r)}>
@@ -286,7 +292,8 @@ export function ProjectBrief({ data, mutate, projectId, open }: Props & { open: 
       </button>
     </div>;
   }
-  return <section className="research-brief" aria-label="晨间摘要">
+  return <section className="research-brief" aria-label={progress ? "课题提醒" : "晨间摘要"}>
+    {progress ? <h2>待处理提醒 <small>{pending.length} 条</small></h2> : <>
     <div className="demo-section-head">
       <h2>晨间摘要 <small>{research.today} · 北京时间</small></h2>
       <button className="btn subtle" onClick={() => open("projects")}>查看课题记录</button>
@@ -294,6 +301,7 @@ export function ProjectBrief({ data, mutate, projectId, open }: Props & { open: 
     <p className="demo-meta">近 7 天更新 {weekly.reduce((s, w) => s + w.updated, 0)} 条 ·
       完成 {weekly.reduce((s, w) => s + w.completed, 0)} 项 ·
       未来一周到期 {weekly.reduce((s, w) => s + w.due, 0)} 项</p>
+    </>}
     {error && <p role="alert">{error}</p>}
     {pending.length ? (expanded ? pending : pending.slice(0, 5)).map(row) : <p className="demo-meta">暂无待处理提醒。</p>}
     {pending.length > 5 && <button className="btn subtle" onClick={() => setExpanded(!expanded)}>
@@ -303,15 +311,17 @@ export function ProjectBrief({ data, mutate, projectId, open }: Props & { open: 
   </section>;
 }
 
-export default function DemoProjects(props: Props & { meetingId?: string; open?: ProjectOpen }) {
+type ProjectProps = Props & { meetingId?: string; open: ProjectOpen };
+
+export default function DemoProjects(props: ProjectProps) {
   const { data, projectId, meetingId } = props;
   if (!(data as DemoProjectsData).research) return <p className="demo-meta">课题记录暂不可用。</p>;
   return <ProjectRecords key={[data.me.id, data.me.role, projectId, meetingId].join("/")} {...props} />;
 }
 
-function ProjectRecords({ data, mutate, projectId, meetingId }: Props & { meetingId?: string }) {
+function ProjectRecords({ data, mutate, projectId, meetingId, open }: ProjectProps) {
   const teacher = data.me.role === "teacher";
-  const [editor, setEditor] = useState(teacher && !!meetingId);
+  const [editor, setEditor] = useState<string | null>(teacher && meetingId ? projectId : null);
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -324,11 +334,24 @@ function ProjectRecords({ data, mutate, projectId, meetingId }: Props & { meetin
   const writable = (teacher || data.me.role === "student") && data.projects.some(p => !projectId || p.id === projectId);
   return <div className="research-page">
     <header className="demo-heading">
-      <h1>课题记录</h1>
-      {writable && <button className="btn btn--primary" onClick={() => setEditor(true)}>
+      <h1>课题进展</h1>
+      {writable && <button className="btn btn--primary" onClick={() => setEditor(projectId)}>
         <Plus size={16} />新增记录
       </button>}
     </header>
+    <ProjectBrief {...{ data, mutate, projectId }} progress open={(page, reminder) => {
+      if (page !== "projects") return open(page, reminder?.project_id ?? undefined);
+      if (!reminder?.item_id) return setEditor(reminder?.project_id || projectId);
+      setQuery("");
+      setKind("");
+      setStatus("");
+      requestAnimationFrame(() => {
+        const card = document.getElementById("record-" + reminder.item_id);
+        card?.focus({ preventScroll: true });
+        card?.scrollIntoView({ block: "center" });
+      });
+    }} />
+    <h2>课题记录 <small>{items.length} 条</small></h2>
     <div className="research-filters">
       <input className="input" type="search" value={query} placeholder="搜索标题、负责人和跟进记录"
         aria-label="搜索课题记录" onChange={e => setQuery(e.target.value)} />
@@ -345,9 +368,10 @@ function ProjectRecords({ data, mutate, projectId, meetingId }: Props & { meetin
         {Object.entries(statusLabel).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </select>}
     </div>
-    {!items.length && <p className="demo-meta">{term || kind || status ? "没有符合筛选条件的记录。" : "当前课题范围还没有记录。"}</p>}
+    {!items.length && <p className="demo-meta">{term || kind || status ? "没有符合筛选条件的记录。" :
+      writable ? "还没有课题记录。点击「新增记录」添加目标、实验或跟进事项。" : "当前课题范围还没有记录。"}</p>}
     {items.map(item => <RecordCard key={item.id} data={data} item={item} mutate={mutate} />)}
-    {editor && writable && <RecordEditor data={data} mutate={mutate} projectId={projectId}
-      meetingId={meetingId} close={() => setEditor(false)} />}
+    {editor !== null && writable && <RecordEditor data={data} mutate={mutate} projectId={editor}
+      meetingId={meetingId} close={() => setEditor(null)} />}
   </div>;
 }

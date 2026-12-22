@@ -44,6 +44,7 @@ import DemoPreferences from "./DemoPreferences";
 import DemoKnowledge from "./DemoKnowledge";
 import DemoMemory from "./DemoMemory";
 import DemoProjects, { ProjectBrief } from "./DemoProjects";
+import { projectReminders } from "../lib/demoProjects";
 import DemoLiterature from "./DemoLiterature";
 import { desktop } from "../lib/demo";
 const RichContent = lazy(() => import("../components/RichContent").then((m) => ({ default: m.RichContent })));
@@ -160,7 +161,12 @@ function TaskAction({
   );
 }
 
-type TaskProps = Panel & { task: Task; ask: (task: Task, retry?: boolean) => void };
+type TaskProps = Panel & {
+  task: Task;
+  ask: (task: Task, retry?: boolean) => void;
+  backToInput?: () => void;
+  reveal?: (card: HTMLElement | null) => void;
+};
 const domainIcons: Record<string, LucideIcon> = {
   paper: PenLine,
   literature: FileSearch,
@@ -171,7 +177,7 @@ const domainIcons: Record<string, LucideIcon> = {
   weekly: FileText,
   auto: Layers,
 };
-function TaskCard({ task, data, mutate, ask }: TaskProps) {
+function TaskCard({ task, data, mutate, ask, backToInput, reveal }: TaskProps) {
   const [remarks, setRemarks] = useState("");
   const [more, setMore] = useState(false);
   const [plain, setPlain] = useState(false);
@@ -221,7 +227,8 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
   }
   const hasAnswer = !!task.result?.trim() && ["done", "answered"].includes(task.status) && !task.unavailable;
   return (
-    <article className="demo-task" data-status={task.status}>
+    <article className="demo-task" data-status={task.status} tabIndex={-1} ref={reveal}
+      style={{ scrollMarginTop: "calc(var(--header-height) + 12px)" }}>
       <div className="demo-task-head">
         <div>
           <span className={"demo-status demo-status--" + task.status}>
@@ -341,6 +348,9 @@ function TaskCard({ task, data, mutate, ask }: TaskProps) {
       </div>}
       {!task.unavailable && (
         <div className="action-row task-actions">
+          {backToInput && <button className="btn subtle" onClick={backToInput}>
+            <ArrowUp size={15} />返回输入区
+          </button>}
           {own && task.status === "draft" && <button className="btn btn--primary" disabled={busy}
             onClick={confirm}>确认提交教师</button>}
           {own && (running || task.status === "review" || task.status === "draft") && (
@@ -454,6 +464,15 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
   const [filter, setFilter] = useState(defaultFilter);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(12);
+  const [submitted, setSubmitted] = useState("");
+  const pendingReveal = useRef("");
+  function reveal(card: HTMLElement | null) {
+    // Attach only to the submitted task. Later event snapshots must leave the reader in place.
+    if (!card || !pendingReveal.current || submitted !== pendingReveal.current) return;
+    pendingReveal.current = "";
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "start", behavior: "instant" });
+  }
   const input = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ payload: string; id: string } | null>(null);
   const missing = !!project && !data.projects.some((p) => p.id === project);
@@ -482,6 +501,8 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
           v.toLowerCase().includes(query),
         )),
   );
+  const index = submitted ? visible.findIndex(t => t.id === submitted) : -1;
+  if (index > 0 && filter === defaultFilter && !query) visible.unshift(...visible.splice(index, 1));
   function focus() {
     requestAnimationFrame(() => {
       input.current?.focus();
@@ -517,12 +538,14 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
       };
       const payload = JSON.stringify(body);
       if (attempt.current?.payload !== payload) attempt.current = { payload, id: requestId() };
-      const result = await mutate("tasks", { ...body, request_id: attempt.current.id }) as { steered?: boolean };
+      const result = await mutate("tasks", { ...body, request_id: attempt.current.id }) as { id: string; steered?: boolean };
       attempt.current = null;
       setPrompt("");
       setParent(undefined);
       setReport(null);
       setSource(undefined);
+      pendingReveal.current = result.id;
+      setSubmitted(result.id);
       setSent(result.steered ? "已引导当前任务，回答会在原任务中更新。" : "");
       setFilter(defaultFilter);
       setSearch("");
@@ -720,9 +743,13 @@ function Home({ data, mutate, projectId, navigate, initialNote }: ScopeProps) {
               </button>
             ))}
           </div>
+          <div style={{ minHeight: submitted && index >= 0 ? "min(70dvh, 40rem)" : undefined }}>
           {visible.slice(0, limit).map((task) => (
-            <TaskCard key={task.id} {...{ task, data, mutate, ask }} />
+            <TaskCard key={task.id} {...{ task, data, mutate, ask }}
+              reveal={task.id === submitted ? reveal : undefined}
+              backToInput={task.id === submitted || task.id === current?.id ? focus : undefined} />
           ))}
+          </div>
           {visible.length > limit && (
             <button className="btn" onClick={() => setLimit(limit + 12)}>
               显示更多
@@ -972,8 +999,8 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
     ["home", "工作台", "首页", LayoutGrid],
     ["knowledge", "统一知识库", "知识", FileSearch],
     ["reports", "周报与反馈", "周报", FileText, reports],
-    ["projects", "课题进展", "课题", FlaskConical, data.research.reminders.filter(r => !r.acknowledged &&
-      (!projectId || !r.project_id || r.project_id === projectId)).length],
+    ["projects", "课题进展", "课题", FlaskConical,
+      projectReminders(data.research, projectId).filter(r => !r.acknowledged).length],
     ["memory", "持续学习", "记忆", BrainCircuit, data.memory.items.filter(item => item.status==="pending" &&
       (!projectId || item.project_id===projectId)).length],
     ["notes", "个人资料库", "资料", NotebookPen],
@@ -985,7 +1012,7 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
   if (teacher)
     items.push(
       ["members", "成员与邀请", "成员", Users],
-      ["rules", "课题规则", "规则", ShieldCheck, data.rules.filter((r) => r.status === "pending").length],
+      ["rules", "课题规则", "规则", ShieldCheck, filtered.rules.filter((r) => r.status === "pending").length],
     );
   function navigate(id: string) {
     setMore(false);
@@ -1009,6 +1036,8 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
               key={id}
               className={index < 4 ? "rail-row" : "rail-row demo-secondary"}
               aria-label={label}
+              aria-description={id === "projects" && count ? `${count} 条待处理提醒` : undefined}
+              title={id === "projects" && count ? `${count} 条待处理提醒` : undefined}
               aria-current={tab === id ? "page" : undefined}
               onClick={() => navigate(id)}
             >
@@ -1096,7 +1125,10 @@ export default function DemoWorkspace({ data, mutate, server, connection }: Prop
         }} onOpenTasks={() => navigate("home")} />}
         {tab === "knowledge" && <DemoKnowledge {...{ data, mutate, projectId }} onUse={bring} />}
         {tab === "memory" && <DemoMemory {...{ data, mutate, projectId }} />}
-        {tab === "projects" && <DemoProjects {...{ data, mutate, projectId, meetingId }} open={navigate} />}
+        {tab === "projects" && <DemoProjects {...{ data, mutate, projectId, meetingId }} open={(page, pid) => {
+          navigate(page);
+          if (pid) setSelection(pid);
+        }} />}
         {tab === "literature" && <DemoLiterature {...{ data, mutate, projectId }} onUse={bring} />}
         {tab === "shared" && <Shared data={filtered} mutate={mutate} />}
         {tab === "plans" && <DemoPlans {...{ data, mutate, projectId }} />}

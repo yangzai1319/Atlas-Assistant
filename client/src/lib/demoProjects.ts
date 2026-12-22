@@ -61,7 +61,12 @@ export type ResearchState = {
 
 export type DemoProjectsData = DemoState & { research: ResearchState };
 export type ProjectPage = "projects" | "reports" | "plans" | "tasks";
-export type ProjectOpen = (page: ProjectPage) => void;
+export type ProjectOpen = (page: ProjectPage, projectId?: string) => void;
+
+export function projectReminders(research: ResearchState, projectId: string) {
+  return research.reminders.filter(r => (r.page === "projects" || r.page === "reports") &&
+    (!projectId || r.project_id === projectId));
+}
 
 export const kindLabel: Record<ResearchKind, string> = {
   goal: "目标",

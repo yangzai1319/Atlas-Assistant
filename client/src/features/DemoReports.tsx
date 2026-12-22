@@ -574,6 +574,8 @@ export default function DemoReports({ data, mutate, projectId, onOpenProject, on
   const [filter, setFilter] = useState<CurrentStatus | "all">("all");
   const teacher = data.me.role === "teacher";
   const priority = teacher ? "submitted" : "revise";
+  const missing = data.research.reminders.filter(r => r.kind === "missing" &&
+    (!projectId || r.project_id === projectId));
   const filters: (CurrentStatus | "all")[] = ["all", priority, teacher ? "revise" : "submitted", "accepted"];
   const reports = (data.reports || []).filter(
     (report) =>
@@ -620,6 +622,13 @@ export default function DemoReports({ data, mutate, projectId, onOpenProject, on
           </button>
         )}
       </div>
+      {!!missing.length && <section className="research-brief" aria-label="周报提交情况">
+        <h2>近 7 天未交周报 <small>{missing.length} 条</small></h2>
+        {missing.map(r => <div key={r.id}>
+          <span className="demo-meta">{data.projects.find(p => p.id === r.project_id)?.name} · </span>
+          {r.title}
+        </div>)}
+      </section>}
       <div className="demo-filters" role="group" aria-label="按周报状态筛选">
         {filters.map((id) => (
           <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
